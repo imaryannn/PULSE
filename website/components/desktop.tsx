@@ -48,8 +48,8 @@ export function Notch({
   const trigger = useRef<HTMLButtonElement>(null);
   const hide = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const { time, index, skip, toggle, playing } = usePlayer();
-  const { duration, title, artist } = tracks[index];
-  const samples = bands[index];
+  const { duration, title, artist, file } = tracks[index];
+  const samples = bands[file];
   const frame = samples[Math.min(samples.length - 1, Math.floor(time * 30))];
 
   useEffect(() => () => clearTimeout(hide.current), []);
@@ -100,7 +100,7 @@ export function Notch({
           <path d={notchFacePath} />
         </svg>
         <div className="np-track">
-          <span className="album" aria-hidden="true" />
+          <span className="album" data-track={file} aria-hidden="true" />
           <div>
             <strong>{title}</strong>
             <small>{artist}</small>

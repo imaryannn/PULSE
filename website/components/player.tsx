@@ -8,6 +8,23 @@ import {
   useState,
 } from "react";
 
+const espressoCues = [
+  {
+    text: "Now he’s thinkin’ ’bout me",
+    wordsAt: [0.09, 0.42, 1.0, 1.53, 1.85],
+  },
+  { text: "Every night, oh", wordsAt: [2.15, 2.57, 3.08] },
+  {
+    text: "Is it that sweet? I guess so",
+    wordsAt: [3.71, 3.91, 4.08, 4.39, 4.96, 5.22, 5.55],
+  },
+  {
+    text: "Say you can’t sleep, baby, I know",
+    wordsAt: [5.83, 6.0, 6.29, 6.62, 7.1, 7.57, 7.75],
+  },
+  { text: "That’s that me espresso", wordsAt: [8.11, 8.49, 8.79, 9.37] },
+];
+
 const demoWordOffsets = [
   [0, 0.48, 1.16, 1.6, 2.42],
   [0, 0.7, 1.26, 2.1, 2.65],
@@ -22,7 +39,16 @@ function demoCues(lines: string[]) {
   }));
 }
 
+const espresso = {
+  title: "Espresso",
+  artist: "Sabrina Carpenter",
+  file: "espresso",
+  duration: 10.30966,
+  cues: espressoCues,
+} as const;
+
 export const tracks = [
+  ...(process.env.NEXT_PUBLIC_HAS_ESPRESSO === "1" ? [espresso] : []),
   {
     title: "Afterglow",
     artist: "Pulse Sessions",
@@ -47,7 +73,7 @@ export const tracks = [
       "Carry it back home.",
     ]),
   },
-];
+] as const;
 
 export function formatTime(seconds: number) {
   const total = Math.max(0, Math.floor(seconds));

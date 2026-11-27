@@ -553,6 +553,9 @@ html[data-playing="false"] .edge-fallback {
   );
   border-radius: calc(8 * var(--np-unit));
 }
+.album[data-track="espresso"] {
+  background: url("/media/espresso-art.png") center / cover;
+}
 .np-track > div {
   flex: 1;
   min-width: 0;

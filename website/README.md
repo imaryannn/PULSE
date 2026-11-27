@@ -27,7 +27,9 @@ Import the repository and set the **Root Directory** to `website`. Choose the **
 
 ## Demo assets
 
-The demo plays **Afterglow** and **Blue Hour**, original Pulse Sessions instrumentals with authored sample lines. Audio loads on request. The web shader mirrors the app’s Metal shader, using 30 Hz band snapshots from the native spectrum analyzer. The settings images are native SwiftUI captures.
+**Espresso** is the featured demo when the supplied clip and artwork are present at `public/audio/espresso.mp3` and `public/media/espresso-art.png` at build time. These two assets are Git-ignored. Include both in the deployment source to enable the sample and its timed lyrics. **Afterglow** and **Blue Hour** are included in every build. Audio loads on request.
+
+The web shader mirrors the app’s Metal shader, using 30 Hz band snapshots from the native spectrum analyzer. The settings images are native SwiftUI captures.
 
 The interactive desktop uses Pulse’s wallpaper with the original macOS Dock icons cropped from Apple’s reference image. [Apple’s Mac User Guide](https://support.apple.com/en-bh/guide/mac-pro/apd4b7fb731f/mac)
 

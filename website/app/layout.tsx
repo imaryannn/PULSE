@@ -37,7 +37,10 @@ export const metadata: Metadata = {
     description,
     images: ["/media/social.jpg"],
   },
-  icons: { apple: "/media/pulse-icon.png" },
+  icons: {
+    icon: { url: "/icon.png", type: "image/png", sizes: "64x64" },
+    apple: "/media/pulse-icon.png",
+  },
 };
 export const viewport: Viewport = {
   themeColor: "#0D0C0B",

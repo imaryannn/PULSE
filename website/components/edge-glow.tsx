@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 import bands from "./bands.json";
 import { glowFragment, glowVertex } from "./glow-shader";
-import { usePlayer } from "./player";
+import { tracks, usePlayer } from "./player";
 
 const displayWidth = 1470;
 const displayHeight = 956;
@@ -111,7 +111,7 @@ export function EdgeGlow({ mode }: { mode: number }) {
       const cursor =
         time +
         (playing && !reduced ? Math.min(0.12, (now - sampledAt) / 1000) : 0);
-      const samples = bands[index];
+      const samples = bands[tracks[index].file];
       const samplePosition = Math.min(
         samples.length - 1,
         Math.max(0, cursor * framesPerSecond - 1),
