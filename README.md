@@ -16,7 +16,7 @@ Pulse is a free, native menu bar app for **Apple silicon Macs running macOS 14.4
 
 - **Live Lyrics** shows a dimmed line and lights up the words as playback reaches them. Choose Kinetic, Clean, or Editorial typography and adjust the font, size, colors, position, and timing. The overlay lets clicks pass through and hides when playback pauses.
 - **Edge Glow** draws an audio-reactive light around your display. Adjust its motion, spread, brightness, intensity, and colors, or follow the artwork from your connected player.
-- **Dynamic Notch** expands below the camera cutout on hover. Connect Spotify or Apple Music for track details and playback controls. On displays without a cutout, Pulse uses a floating pill.
+- **Dynamic Notch** expands below the camera cutout on hover. Connect Spotify or Apple Music for track details and playback controls. On displays without a cutout.
 
 ## Screenshots
 
