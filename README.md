@@ -8,9 +8,9 @@
 
 Pulse is a free, native menu bar app for **Apple silicon Macs running macOS 14.4 or later**. It brings timed lyrics, sound-reactive lighting, and playback controls to your desktop.
 
-![Pulse desktop with an audio-reactive glow around a MacBook display](docs/screenshots/desktop-demo.jpg)
+![The Pulse website’s MacBook preview showing Live Lyrics and Edge Glow](docs/screenshots/desktop-demo.jpg)
 
-*Desktop demo from the Pulse launch film.*
+*Captured from the interactive desktop demo on the Pulse website.*
 
 ## What Pulse does
 
@@ -51,14 +51,9 @@ System audio is analyzed in memory through a Core Audio process tap. Pulse does 
 
 ```sh
 bash Scripts/build.sh       # Compile and sign build/PULSE.app
-bash Scripts/check.sh       # Audio, timed lyrics, and player checks
-bash Scripts/check.sh --metal  # Also check shaders on a Metal-capable Mac
 ```
 
 The app is written in Swift with AppKit and SwiftUI. One Accelerate FFT feeds the visual effects, and Metal renders the Edge Glow. The build defaults to ad-hoc signing. Set `PULSE_SIGN_IDENTITY` to use a local signing identity.
 
 - [Website](website/README.md) · Next.js product tour, local development, and deployment configuration.
-- [Launch film](launch-video/README.md) · Editable renderer, beat-only score, and export commands.
 - [Release checklist](docs/release.md) · First push, installer, and website setup.
-
-To profile the FFT and overlays on a real display, run `bash Tests/Desktop/run.sh`. For a live capture check after granting audio access, run `python3 Tests/Audio/check-live.py --play` at a comfortable volume.

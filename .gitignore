@@ -30,8 +30,12 @@ node_modules/
 /website/public/media/espresso-art.png
 /website/public/media/macos-dock.png
 
-# Launch-video exports and Python caches
-/launch-video/output/
+# Local tests and launch production
+/Tests/
+/Scripts/check.sh
+/launch-video/
+
+# Python caches
 __pycache__/
 *.py[cod]
 .venv/
