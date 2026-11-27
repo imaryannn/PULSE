@@ -27,6 +27,8 @@ Import the repository and set the **Root Directory** to `website`. Choose the **
 
 ## Demo assets
 
-The demo plays **Afterglow** and **Blue Hour**, original Pulse Sessions instrumentals with authored sample lines. Audio loads on request. The web shader mirrors the app’s Metal shader, using 30 Hz band snapshots from the native spectrum analyzer. The wallpaper and launcher art are Pulse project assets. The settings images are native SwiftUI captures, while the interactive desktop is a simulation.
+The demo plays **Afterglow** and **Blue Hour**, original Pulse Sessions instrumentals with authored sample lines. Audio loads on request. The web shader mirrors the app’s Metal shader, using 30 Hz band snapshots from the native spectrum analyzer. The settings images are native SwiftUI captures.
+
+The interactive desktop uses Pulse’s wallpaper with the original macOS Dock icons cropped from Apple’s reference image. [Apple’s Mac User Guide](https://support.apple.com/en-bh/guide/mac-pro/apd4b7fb731f/mac)
 
 The approved logo is at `../Resources/PulseLogo.png` and the app icon is at `../Resources/PulseIcon.icns`. Geist and Barlow Condensed are self-hosted under the SIL Open Font License, with license texts in `public/fonts/`.
