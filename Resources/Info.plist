@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleDevelopmentRegion</key><string>en</string>
+<key>CFBundleDisplayName</key><string>PULSE</string>
+<key>CFBundleName</key><string>PULSE</string>
+<key>CFBundleExecutable</key><string>PULSE</string>
+<key>CFBundleIdentifier</key><string>studio.pulse.desktop</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+<key>CFBundleShortVersionString</key><string>1.0</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>CFBundleIconFile</key><string>PulseIcon</string>
+<key>LSMinimumSystemVersion</key><string>14.4</string>
+<key>LSApplicationCategoryType</key><string>public.app-category.music</string>
+<key>LSUIElement</key><true/>
+<key>NSHighResolutionCapable</key><true/>
+<key>NSPrincipalClass</key><string>NSApplication</string>
+<key>NSAudioCaptureUsageDescription</key><string>PULSE analyzes the sound playing on your Mac to animate your desktop. Audio is processed in memory and never recorded to disk.</string>
+<key>NSAppleEventsUsageDescription</key><string>PULSE reads the current track and sends the playback controls you choose to Music or Spotify.</string>
+</dict></plist>

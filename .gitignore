@@ -1,0 +1,37 @@
+# Local archives, secrets and macOS metadata
+/.local/
+.DS_Store
+.env
+.env.*
+!.env.example
+*.pem
+*.p12
+*.mobileprovision
+
+# Native macOS build products and Xcode user data
+/build/
+/.build/
+/DerivedData/
+xcuserdata/
+*.xcuserstate
+*.app
+*.dmg
+
+# Website dependencies and generated output
+node_modules/
+.next/
+/website/out/
+/website/next-env.d.ts
+*.tsbuildinfo
+.vercel/
+
+# Keep private demo media out of source control if restored locally
+/website/public/audio/espresso.mp3
+/website/public/media/espresso-art.png
+/website/public/media/macos-dock.png
+
+# Launch-video exports and Python caches
+/launch-video/output/
+__pycache__/
+*.py[cod]
+.venv/
