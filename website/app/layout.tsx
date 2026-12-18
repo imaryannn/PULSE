@@ -7,9 +7,9 @@ const domain =
   (process.env.VERCEL_PROJECT_PRODUCTION_URL
     ? "https://" + process.env.VERCEL_PROJECT_PRODUCTION_URL
     : undefined);
-const title = "Pulse for Mac — Don’t just listen. Feel it.";
+const title = "PULSE for Mac — Make more of the notch.";
 const description =
-  "Bring music to life across your Mac with synced lyrics, audio-reactive edge lighting, and playback controls tucked beneath the notch. Free for Apple silicon.";
+  "Bring playback, a calendar, timers, a teleprompter, and local file edits to the notch on your Mac. Free for Apple silicon.";
 export const metadata: Metadata = {
   metadataBase: new URL(domain || "http://localhost:3000"),
   title,
@@ -27,7 +27,7 @@ export const metadata: Metadata = {
         url: "/media/social.jpg",
         width: 1200,
         height: 630,
-        alt: "Pulse — Don’t just listen. Feel it. A music-reactive Mac desktop.",
+        alt: "PULSE desktop preview with sound-reactive effects and live lyrics.",
       },
     ],
   },
@@ -38,12 +38,12 @@ export const metadata: Metadata = {
     images: ["/media/social.jpg"],
   },
   icons: {
-    icon: { url: "/icon.png", type: "image/png", sizes: "64x64" },
-    apple: "/media/pulse-icon.png",
+    icon: { url: "/media/pulse-mark.svg", type: "image/svg+xml", sizes: "any" },
+    apple: "/icon.png",
   },
 };
 export const viewport: Viewport = {
-  themeColor: "#0D0C0B",
+  themeColor: "#141210",
   colorScheme: "dark",
 };
 export default function Layout({

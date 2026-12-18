@@ -5,6 +5,7 @@ const localDownload = "/downloads/pulse.dmg";
 
 export const release = {
   version: "1.0",
+  supportUpiId: process.env.PULSE_SUPPORT_UPI_ID?.trim() || null,
   requirements: "Apple silicon · macOS 14.4 or later",
   download:
     process.env.NEXT_PUBLIC_DOWNLOAD_URL?.trim() ||

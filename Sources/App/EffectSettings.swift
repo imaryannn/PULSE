@@ -24,45 +24,83 @@ struct GlowSettings: View {
             DialRow(title: "Brightness",value: $studio.prefs.brightness,range: 0...1)
             DialRow(title: "Softness",value: $studio.prefs.softness,range: 0...1)
             DialRow(title: "Intensity",value: $studio.prefs.intensity,range: 0...1)
-        }
+        }.modifier(StudioSettingsSurface())
         ColourSettings(studio: studio)
     }
 }
 
-/// Low-rate settings preview. The desktop effect continues to use the Metal renderer.
+/// Renders a representative audio signal using the same shader as the desktop overlay.
 private struct GlowPreview: View {
     let configuration: VisualConfiguration
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 20, paused: reduceMotion || !configuration.animatedGradient)) { clock in
-            let time = reduceMotion ? 0 : clock.date.timeIntervalSinceReferenceDate - 800_000_000
-            let orbit = configuration.glowMotion == .orbit
-            let ripple = configuration.glowMotion == .ripple
-            let rate = orbit ? 0.31 : ripple ? 0.23 : 0.15
-            let phase = (time * configuration.glowSpeed * rate).truncatingRemainder(dividingBy: 1)
-            let light = configuration.brightness * configuration.intensity
-            let colors = [Color(nsColor: configuration.primaryColor), Color(nsColor: configuration.secondaryColor)]
-            let thickness = max(1, configuration.thickness * 0.09)
-            ZStack {
-                Ink.sidebar
-                GraphPaper()
-                Rectangle().strokeBorder(
-                    AngularGradient(colors: orbit ? [colors[0], .clear, .clear, colors[1], colors[0]]
-                                    : ripple ? [colors[0], .clear, colors[1], .clear, colors[0]]
-                                    : [colors[0], colors[1].opacity(0.25), colors[1], colors[0]],
-                                    center: .center, angle: .degrees(phase * 360)),
-                    lineWidth: thickness
-                )
-                .blur(radius: configuration.softness * 5)
-                .opacity(light)
-                .padding(2)
-                Text(configuration.preset.rawValue.uppercased())
-                    .font(.system(size: 23, weight: .heavy)).tracking(-0.4)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Registry(text: "Edge Glow Preview")
+                Spacer()
+                Text("Sample audio").font(.system(size: 11)).foregroundStyle(Ink.subtle)
             }
+            GeometryReader { proxy in
+                let width: CGFloat = 900
+                let height: CGFloat = 560
+                let scale = min(proxy.size.width / width, proxy.size.height / height)
+                ZStack {
+                    let screen = RoundedRectangle(cornerRadius: 9)
+                    ZStack {
+                        screen.fill(Ink.base)
+                        GlowPreviewRenderer(configuration: configuration)
+                    }
+                    .clipShape(screen)
+                    .padding(5)
+                }
+                .background(Color.black.opacity(0.8), in: RoundedRectangle(cornerRadius: 14))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 14)
+                        .strokeBorder(Ink.paper.opacity(0.17), lineWidth: 2)
+                }
+                .frame(width: width, height: height)
+                .scaleEffect(max(0, scale))
+                .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
+            }
+            .frame(height: 208)
         }
-        .frame(height: 72).clipped()
-        .accessibilityLabel("Sample lighting preview")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Edge Glow preview using sample audio")
+    }
+}
+
+private struct GlowPreviewRenderer: NSViewRepresentable {
+    let configuration: VisualConfiguration
+
+    private var previewConfiguration: VisualConfiguration {
+        var result = configuration
+        result.glowEnabled = true
+        result.batterySaver = true
+        // The thumbnail loses the faintest edge light at reduced scale.
+        // Adjust display exposure only; zero brightness and intensity stay zero.
+        if result.preset == .minimal {
+            result.intensity = min(1, result.intensity * 1.8)
+        }
+        return result
+    }
+
+    func makeNSView(context: Context) -> NSView {
+        EffectMetalView(configuration: previewConfiguration) ?? NSView()
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        guard let glow = view as? EffectMetalView else { return }
+        glow.update(previewConfiguration)
+        glow.receive(AudioFrame(subBass: 0.40, bass: 0.54, lowMids: 0.31, mids: 0.36,
+                                highMids: 0.22, treble: 0.27, energy: 0.48, isSilent: false))
+        glow.redraw()
+    }
+
+    static func dismantleNSView(_ view: NSView, coordinator: ()) {
+        if let glow = view as? EffectMetalView {
+            glow.isPaused = true
+            glow.releaseDrawables()
+        }
     }
 }
 
@@ -88,7 +126,7 @@ struct ColourSettings: View {
             Rule()
             Toggle("Animate the gradient with playback",isOn: $studio.prefs.animatedGradient).toggleStyle(.switch).controlSize(.small)
                 .font(.system(size: 13)).padding(.top, 4)
-        }
+        }.modifier(StudioSettingsSurface())
     }
     func colour(_ path: WritableKeyPath<Preferences, RGB>) -> Binding<Color> {
         Binding(get: { Color(nsColor: studio.prefs[keyPath: path].native) },
@@ -99,29 +137,42 @@ struct ColourSettings: View {
 struct NotchSettings: View {
     @ObservedObject var studio: Studio
     @ObservedObject var music: MusicController
+    @State private var expandedPreview = true
+
+    private var previewScreen: NSScreen? {
+        studio.selectedScreens.first ?? NSScreen.main
+    }
+
     var body: some View {
-        VStack(alignment: .leading,spacing: 12) {
-            ZStack {
-                Ink.sidebar
-                GraphPaper()
-                VStack(spacing: 0) {
-                    RoundedRectangle(cornerRadius: 8).fill(.black).frame(width: 121,height: 24).offset(y: -6)
-                    HStack(spacing: 9) {
-                        if let image = music.artwork {
-                            Image(nsImage: image).resizable().scaledToFill().frame(width: 26,height: 26).clipShape(RoundedRectangle(cornerRadius: 5))
-                        } else {
-                            Image(systemName: "music.note").foregroundStyle(Ink.accent).frame(width: 26,height: 26)
-                        }
-                        VStack(alignment: .leading,spacing: 2) {
-                            Text(music.track?.title ?? "System playback").font(.system(size: 11,weight: .semibold)).lineLimit(1)
-                            Text(music.track?.artist ?? "Compact layout").font(.system(size: 9)).foregroundStyle(.secondary).lineLimit(1)
-                        }.frame(maxWidth: 135,alignment: .leading)
-                    }.padding(.horizontal, 15).padding(.vertical, 8).background(Capsule().fill(.black))
-                    Spacer()
+        VStack(alignment: .leading, spacing: 11) {
+            HStack(spacing: 14) {
+                Registry(text: "Notch Preview")
+                Spacer(minLength: 0)
+                PanelSegments(label: "Notch preview size", options: [false, true],
+                              selection: $expandedPreview, title: { $0 ? "Expanded" : "Compact" })
+                    .frame(width: 168)
+            }
+            GeometryReader { proxy in
+                let neck = cameraWidth
+                let dockHeight = neck > 0 ? previewScreen?.safeAreaInsets.top ?? 0 : 0
+                let baseWidth: CGFloat = neck > 0 ? max(230, min(neck + 74, 310)) : 220
+                let fullWidth: CGFloat = neck > 0 ? min((previewScreen?.frame.width ?? 550) - 32, max(500, neck + 260)) : 350
+                let width = min(proxy.size.width, expandedPreview ? fullWidth : baseWidth)
+                let height: CGFloat = expandedPreview ? (music.track == nil ? 128 : 154) : (neck > 0 ? dockHeight : 38)
+                ZStack(alignment: .top) {
+                    RoundedRectangle(cornerRadius: 17).fill(Ink.paper.opacity(0.075))
+                    NotchPreviewFace(neck: neck, dockHeight: dockHeight, expanded: expandedPreview,
+                                     track: music.track, artwork: music.artwork, accent: music.palette.first)
+                        .frame(width: width, height: height)
+                        .padding(.top, neck > 0 ? 0 : 12)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
                 }
-                VStack { Spacer(); Registry(text: "Notch layout").padding(.bottom, 11) }
-            }.frame(height: 123).clipped()
-            Caption(text: "Hover over the camera cutout to reveal the player. Move away to hide it. Displays without a cutout use a floating pill below the menu bar.")
+                .clipShape(RoundedRectangle(cornerRadius: 17))
+            }
+            .frame(height: 168)
+            .accessibilityLabel(expandedPreview ? "Expanded notch preview" : "Compact notch preview")
+            Caption(text: "Preview only. Hover over your actual notch to open playback controls.")
         }
         VStack(alignment: .leading,spacing: 6) {
             Registry(text: "Playback")
@@ -139,7 +190,39 @@ struct NotchSettings: View {
                 Text(music.track?.source.name ?? "System audio").font(.system(size: 12)).foregroundStyle(Ink.accent)
             }
             Caption(text: "Browsers and other apps drive the waveform through system audio. Track details and transport controls appear when a connected player supplies them.")
-        }
+        }.modifier(StudioSettingsSurface())
+    }
+
+    private var cameraWidth: CGFloat {
+        guard let screen = previewScreen, screen.safeAreaInsets.top > 0,
+              let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea,
+              !left.isEmpty, !right.isEmpty else { return 0 }
+        return max(0, right.minX - left.maxX)
+    }
+
+}
+
+/// Uses the same drawing and sizing model as the overlay without wiring playback actions.
+private struct NotchPreviewFace: NSViewRepresentable {
+    var neck: CGFloat
+    var dockHeight: CGFloat
+    var expanded: Bool
+    var track: PlayingTrack?
+    var artwork: NSImage?
+    var accent: NSColor?
+
+    func makeNSView(context: Context) -> NotchFace {
+        NotchFace(frame: .zero)
+    }
+
+    func updateNSView(_ face: NotchFace, context: Context) {
+        face.dockWidth = neck
+        face.dockHeight = dockHeight
+        face.track = track
+        face.artwork = artwork
+        face.accent = accent ?? NSColor(srgbRed: 0.71, green: 0.81, blue: 0.90, alpha: 1)
+        face.bands = [0.44, 0.65, 0.39, 0.44, 0.24, 0.32]
+        face.expansion = expanded ? 1 : 0
     }
 }
 
@@ -172,7 +255,7 @@ struct GeneralSettings: View {
                     }
                 }.labelsHidden().frame(maxWidth: 200)
             }
-        }.toggleStyle(.switch).controlSize(.small)
+        }.toggleStyle(.switch).controlSize(.small).modifier(StudioSettingsSurface())
         VStack(alignment: .leading,spacing: 7) {
             Registry(text: "System audio")
             DialRow(title: "Sensitivity",value: $studio.prefs.sensitivity,range: 0.25...3,unit: "×")
@@ -189,7 +272,7 @@ struct GeneralSettings: View {
                 }
             }.padding(.top, 4)
             if let error = studio.visuals.renderingError { Caption(text: error) }
-        }
+        }.modifier(StudioSettingsSurface())
         ControlLine("Restore defaults", note: "Reset the effects and lyric appearance.") {
             Button("Reset All Settings…") { confirmsReset = true }
                 .alert("Reset all PULSE settings?", isPresented: $confirmsReset) {

@@ -96,6 +96,8 @@ final class EffectMetalView: MTKView, MTKViewDelegate {
     private var motionRate: Float = 0
     private var lastDraw: TimeInterval = 0
     private var needsFrame = true
+    private var fastUntil: TimeInterval = 0
+    private let renderSlot = DispatchSemaphore(value: 1)
     private var occlusionObserver: NSObjectProtocol?
     private var reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     private var accessibilityObserver: NSObjectProtocol?
@@ -148,7 +150,8 @@ final class EffectMetalView: MTKView, MTKViewDelegate {
         uniforms.light.w = Float(min(1,max(0,value.softness)))
         uniforms.paint = SIMD4(Float(min(100,max(4,value.thickness))),value.preset.shaderIndex,
                                Float(value.glowMotion.rawValue),value.animatedGradient ? 1 : 0)
-        preferredFramesPerSecond = value.batterySaver ? 30 : 60
+        preferredFramesPerSecond = value.batterySaver ? 24 : 30
+        fastUntil = 0
         updateResolution()
         redraw()
     }
@@ -156,7 +159,10 @@ final class EffectMetalView: MTKView, MTKViewDelegate {
     func receive(_ frame: AudioFrame) {
         guard frame != target else { return }
         target = frame
-        let fps = configuration.batterySaver ? 24 : (frame.energy > 0.32 || frame.beat > 0.3 ? 60 : 30)
+        let now = CACurrentMediaTime()
+        if frame.energy > 0.32 || frame.beat > 0.3 { fastUntil = now + 0.8 }
+        // Briefly hold the higher cadence instead of switching on each beat.
+        let fps = configuration.batterySaver ? 24 : (now < fastUntil ? 60 : 30)
         if fps != preferredFramesPerSecond { preferredFramesPerSecond = fps }
         updateActivity()
     }
@@ -219,6 +225,11 @@ final class EffectMetalView: MTKView, MTKViewDelegate {
 
     func draw(in view: MTKView) {
         guard onscreen else { isPaused = true; return }
+        // A busy GPU should drop an overlay frame, not stall app interactions.
+        let slot = renderSlot
+        guard slot.wait(timeout: .now()) == .success else { return }
+        var submitted = false
+        defer { if !submitted { slot.signal() } }
         let now = CACurrentMediaTime()
         let dt = Float(max(0.001,min(0.075,now-lastDraw)))
         lastDraw = now
@@ -252,6 +263,8 @@ final class EffectMetalView: MTKView, MTKViewDelegate {
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 24)
         encoder.endEncoding()
         buffer.present(drawable)
+        buffer.addCompletedHandler { _ in slot.signal() }
+        submitted = true
         buffer.commit()
         needsFrame = false
         updateActivity()

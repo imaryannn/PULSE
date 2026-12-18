@@ -17,5 +17,6 @@
 <key>NSHighResolutionCapable</key><true/>
 <key>NSPrincipalClass</key><string>NSApplication</string>
 <key>NSAudioCaptureUsageDescription</key><string>PULSE analyzes the sound playing on your Mac to animate your desktop. Audio is processed in memory and never recorded to disk.</string>
+<key>NSCalendarsFullAccessUsageDescription</key><string>PULSE reads calendar events for the day you choose in Dynamic Island. It does not create, edit, or send your events.</string>
 <key>NSAppleEventsUsageDescription</key><string>PULSE reads the current track and sends the playback controls you choose to Music or Spotify.</string>
 </dict></plist>

@@ -1,4 +1,5 @@
 import AppKit
+import UniformTypeIdentifiers
 import Combine
 import SwiftUI
 
@@ -17,13 +18,18 @@ enum PulseApplication {
 @MainActor
 final class PulseDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let studio = Studio()
+    private lazy var dropShelf = DropShelf(notch: studio.notch)
     private var status: PulseMenu?
     private var window: NSWindow?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.appearance = NSAppearance(named: .darkAqua)
+        LyricAppearance.registerBundledFonts()
         let main = NSMenu()
         let appMenu = NSMenu()
+        appMenu.addItem(ActionItem("Open Island Tools…") { [weak self] in self?.studio.notch.openTools() })
+        appMenu.addItem(ActionItem("Open Island File Actions…") { [weak self] in self?.dropShelf.open() })
+        appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "Quit PULSE", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         let appItem = NSMenuItem()
         appItem.submenu = appMenu
@@ -36,7 +42,10 @@ final class PulseDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         editItem.submenu = edit
         main.addItem(editItem)
         NSApp.mainMenu = main
-        status = PulseMenu(studio: studio, show: { [weak self] page in self?.showSettings(page) })
+        status = PulseMenu(studio: studio, show: { [weak self] page in self?.showSettings(page) },
+                           openShelf: { [weak self] in self?.dropShelf.open() },
+                           openTools: { [weak self] in self?.studio.notch.openTools() })
+        dropShelf.start()
         studio.begin()
         showSettings(.overview)
     }
@@ -56,7 +65,9 @@ final class PulseDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             window.contentMinSize = NSSize(width: 700,height: 475)
             window.isReleasedWhenClosed = false
             window.setFrameAutosaveName("PulseStudioFrame")
-            window.contentView = NSHostingView(rootView: StudioRoot(studio: studio))
+            window.contentView = NSHostingView(rootView: StudioRoot(studio: studio, chooseFiles: { [weak self] kind in
+                self?.chooseFiles(kind)
+            }))
             window.delegate = self
             window.isRestorable = false
             if UserDefaults.standard.string(forKey: "NSWindow Frame PulseStudioFrame") == nil { window.center() }
@@ -66,12 +77,27 @@ final class PulseDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
     }
+    private func chooseFiles(_ kind: StudioFileKind) {
+        guard let window else { return }
+        let chooser = NSOpenPanel()
+        chooser.allowedContentTypes = kind.types
+        chooser.allowsMultipleSelection = kind == .pdf
+        chooser.canChooseDirectories = false
+        chooser.canCreateDirectories = false
+        chooser.prompt = "Open in Island"
+        chooser.message = kind == .pdf ? "Choose one PDF to edit, or several to merge." : "Choose a file to open its actions in the Island."
+        chooser.beginSheetModal(for: window) { [weak self, weak window] response in
+            guard response == .OK else { return }
+            self?.dropShelf.openSelection(chooser.urls, on: window?.screen)
+        }
+    }
+
     func windowWillClose(_ notification: Notification) {
         window?.contentView = nil
         window = nil
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
-    func applicationWillTerminate(_ notification: Notification) { studio.finish() }
+    func applicationWillTerminate(_ notification: Notification) { dropShelf.stop(); studio.finish() }
 }
 
 @MainActor
@@ -91,33 +117,32 @@ private final class ActionItem: NSMenuItem {
 final class PulseMenu: NSObject, NSMenuDelegate {
     private let studio: Studio
     private let show: (StudioPage) -> Void
+    private let openShelf: () -> Void
+    private let openTools: () -> Void
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let menu = NSMenu(title: "PULSE")
 
-    init(studio: Studio, show: @escaping (StudioPage) -> Void) {
+    init(studio: Studio, show: @escaping (StudioPage) -> Void, openShelf: @escaping () -> Void, openTools: @escaping () -> Void) {
         self.studio = studio
         self.show = show
+        self.openShelf = openShelf
+        self.openTools = openTools
         super.init()
-        let mark = NSImage(size: NSSize(width: 19, height: 16), flipped: false) { _ in
-            let points = [
-                NSPoint(x: 1, y: 8), NSPoint(x: 4, y: 8), NSPoint(x: 6.2, y: 12.2),
-                NSPoint(x: 8.8, y: 2), NSPoint(x: 11.9, y: 14.2),
-                NSPoint(x: 14.5, y: 8), NSPoint(x: 18, y: 8)
-            ]
-            let path = NSBezierPath()
-            path.move(to: points[0])
-            points.dropFirst().forEach { path.line(to: $0) }
-            path.lineWidth = 1.8
-            path.lineJoinStyle = .round
-            path.lineCapStyle = .round
-            NSColor.black.setStroke()
-            path.stroke()
+        let barHeights = PulseBrand.barHeights
+        let mark = NSImage(size: NSSize(width: 18, height: 16), flipped: false) { _ in
+            NSColor.black.setFill()
+            for (index, height) in barHeights.enumerated() {
+                let scaled = (height * 0.61).rounded()
+                let x: CGFloat = 2 + CGFloat(index) * 3
+                let bounds = NSRect(x: x, y: (16 - scaled) / 2, width: 2, height: scaled)
+                NSBezierPath(roundedRect: bounds, xRadius: 1, yRadius: 1).fill()
+            }
             return true
         }
         mark.isTemplate = true
         mark.accessibilityDescription = "Pulse"
         item.button?.image = mark
-        item.button?.toolTip = "PULSE · Desktop audio"
+        item.button?.toolTip = "PULSE · Music and Island tools"
         item.button?.setAccessibilityLabel("PULSE menu")
         item.menu = menu
         menu.autoenablesItems = false
@@ -129,7 +154,11 @@ final class PulseMenu: NSObject, NSMenuDelegate {
         let state = NSMenuItem(title: "Pulse · " + studio.statusText,action: nil,keyEquivalent: "")
         state.isEnabled = false
         menu.addItem(state)
-        menu.addItem(ActionItem("Settings…", key: ",") { [show] in show(.overview) })
+        menu.addItem(ActionItem("Open PULSE…", key: ",") { [show] in show(.overview) })
+        menu.addItem(ActionItem("Quick Tools Workspace…") { [show] in show(.tools) })
+        menu.addItem(ActionItem("File Actions Workspace…") { [show] in show(.files) })
+        menu.addItem(ActionItem("Open Island Tools…", openTools))
+        menu.addItem(ActionItem("Open Island File Actions…", openShelf))
         menu.addItem(.separator())
         let p = studio.prefs
         menu.addItem(ActionItem("Enable PULSE",checked: p.enabled) { [studio] in studio.prefs.enabled.toggle() })

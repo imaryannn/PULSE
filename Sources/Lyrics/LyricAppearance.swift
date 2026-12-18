@@ -1,4 +1,5 @@
 import AppKit
+import CoreText
 import SwiftUI
 
 enum LyricMotion: String, Codable, CaseIterable, Identifiable {
@@ -26,7 +27,26 @@ struct LyricAppearance: Codable, Equatable {
     var textColour: RGB { lyricColour ?? RGB(0.94, 0.95, 0.97) }
     var accentColour: RGB { headlineColour ?? RGB(1, 1, 1) }
 
-    static let recommendedFonts = ["System", "Helvetica Neue", "Avenir Next", "Georgia", "Menlo"]
+    static let fontGroups: [(name: String, fonts: [String])] = [
+        ("Rounded & Soft", ["Poppins", "Nunito", "Quicksand"]),
+        ("Clean & Modern", ["Manrope", "Space Grotesk", "DM Sans", "Cabin", "Helvetica Neue", "Avenir Next"]),
+        ("Bold & Poster", ["Anton", "Archivo Black", "Barlow Condensed"]),
+        ("Editorial & Classic", ["Fraunces", "Playfair Display", "Baskervville", "Libre Caslon Text", "IM Fell English", "Georgia"]),
+        ("Handwritten & Decorative", ["Caveat", "Pirata One"]),
+        ("Monospace", ["Space Mono", "Menlo"]),
+        ("Punjabi", ["Noto Sans Gurmukhi"])
+    ]
+    static let recommendedFonts = ["System"] + fontGroups.flatMap { $0.fonts }
+
+    static func registerBundledFonts() {
+        guard let directory = Bundle.main.resourceURL?.appendingPathComponent("LyricFonts"),
+              let files = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+        else { return }
+        for file in files where file.pathExtension.lowercased() == "ttf" {
+            // Process-only: no fonts installed into the user's system collection.
+            CTFontManagerRegisterFontsForURL(file as CFURL, .process, nil)
+        }
+    }
     static let installedFonts = NSFontManager.shared.availableFontFamilies
         .filter { !recommendedFonts.contains($0) }
         .sorted { $0.localizedStandardCompare($1) == .orderedAscending }

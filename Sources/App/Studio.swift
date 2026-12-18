@@ -4,11 +4,14 @@ import ServiceManagement
 import SwiftUI
 
 enum StudioPage: String, CaseIterable, Identifiable {
-    case overview = "Overview", notch = "Dynamic Notch", glow = "Edge Glow", lyrics = "Live Lyrics", general = "General"
+    case overview = "Overview", tools = "Quick Tools", files = "File Actions"
+    case notch = "Music & Notch", glow = "Edge Glow", lyrics = "Live Lyrics", general = "General"
     var id: Self { self }
     var symbol: String {
         switch self {
-        case .overview: return "slider.horizontal.3"
+        case .overview: return "house"
+        case .tools: return "square.grid.2x2"
+        case .files: return "doc.on.doc"
         case .notch: return "menubar.rectangle"
         case .glow: return "rectangle.inset.filled"
         case .lyrics: return "text.quote"
@@ -25,7 +28,7 @@ final class Studio: ObservableObject {
     private var lastLyricTick = 0.0
     let music = MusicController()
     let visuals = VisualEffectsController()
-    private lazy var notch = NotchController(music: music)
+    private(set) lazy var notch = NotchController(music: music)
     @Published var prefs = Preferences.read() {
         didSet { prefs.write(); scheduleConfiguration() }
     }
@@ -72,6 +75,10 @@ final class Studio: ObservableObject {
         observe(.default, NSApplication.didBecomeActiveNotification) { [weak self] in
             self?.loginStatus = SMAppService.mainApp.status
         }
+        // Studio is created before NSApp.run(), when NSScreen can still expose
+        // incomplete safe-area data. Refresh after launch so the notch panel
+        // starts at the camera area instead of its notchless fallback position.
+        screens = NSScreen.screens
         reconcile()
     }
 
@@ -159,7 +166,7 @@ final class Studio: ObservableObject {
         var c = configuration()
         c.glowEnabled = listening && c.glowEnabled
         visuals.configure(c, screens: selectedScreens)
-        notch.configure(screens: selectedScreens, enabled: listening && prefs.notch)
+        notch.configure(screens: selectedScreens, enabled: prefs.enabled && prefs.notch && !sleeping, playbackEnabled: listening)
         if !listening {
             signalActive = false
             visuals.receive(.silence)

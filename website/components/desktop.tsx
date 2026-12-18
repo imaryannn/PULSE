@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { Icon } from "./icons";
 import bands from "./bands.json";
 import { formatTime, getLine, tracks, usePlayer } from "./player";
@@ -31,16 +31,33 @@ export function LyricLine({
     </span>
   );
 }
-// Matches the 326 × 132 pt expanded NotchFace on a 179 pt camera housing.
-const notchFacePath =
-  "M68 4C71 4 73 2 73 0H253C253 2 255 4 258 4H318C323 4 326 7 326 12V113C326 124.59 318.41 132 307 132H19C7.41 132 0 124.59 0 113V12C0 7 3 4 8 4Z";
+export const islandDemoPages = [
+  { id: "music", name: "Music", height: 154, asset: "" },
+  { id: "tools", name: "Quick Tools", height: 152, asset: "island-tools-native" },
+  { id: "calendar", name: "Calendar", height: 395, asset: "island-calendar-native" },
+  { id: "timer", name: "Timer", height: 238, asset: "island-timer-native" },
+  { id: "stopwatch", name: "Stopwatch", height: 265, asset: "island-stopwatch-native" },
+  { id: "prompter", name: "Teleprompter", height: 348, asset: "island-prompter-native" },
+  { id: "files", name: "File Actions", height: 210, asset: "island-files-native" },
+] as const;
+export type IslandDemoPage = (typeof islandDemoPages)[number]["id"];
+const directToolPages = islandDemoPages.filter(({ id }) =>
+  id === "calendar" || id === "timer" || id === "stopwatch" || id === "prompter"
+);
 
+// Match the app’s shared 500 pt Island, anchored to the 179 × 32 pt camera.
 export function Notch({
   expanded,
   onExpanded,
+  interactive = false,
+  selectedPage,
+  onPage,
 }: {
   expanded: boolean;
   onExpanded: (value: boolean) => void;
+  interactive?: boolean;
+  selectedPage?: IslandDemoPage | null;
+  onPage?: (value: IslandDemoPage | null) => void;
 }) {
   const [hover, setHover] = useState(false);
   const open = expanded || hover;
@@ -51,6 +68,12 @@ export function Notch({
   const { duration, title, artist, file } = tracks[index];
   const samples = bands[file];
   const frame = samples[Math.min(samples.length - 1, Math.floor(time * 30))];
+  const page = interactive ? selectedPage ?? (playing ? "music" : "tools") : "music";
+  const pageIndex = Math.max(0, islandDemoPages.findIndex((item) => item.id === page));
+  const item = islandDemoPages[pageIndex];
+  const nextPage = islandDemoPages[(pageIndex + 1) % islandDemoPages.length];
+  const previousPage = islandDemoPages[(pageIndex + islandDemoPages.length - 1) % islandDemoPages.length];
+  const ratio = Math.max(0, Math.min(1, time / duration));
 
   useEffect(() => () => clearTimeout(hide.current), []);
 
@@ -58,11 +81,16 @@ export function Notch({
     clearTimeout(hide.current);
     onExpanded(false);
     setHover(false);
+    onPage?.(null);
   }
 
   return (
     <div
-      className={"notch " + (open ? "expanded" : "")}
+      className="notch"
+      data-open={open}
+      data-page={page}
+      data-silent={interactive && !playing}
+      style={{ "--np-height": item.height } as CSSProperties}
       onPointerEnter={(event) => {
         if (event.pointerType !== "mouse") return;
         clearTimeout(hide.current);
@@ -70,12 +98,16 @@ export function Notch({
       }}
       onPointerLeave={(event) => {
         if (event.pointerType !== "mouse") return;
-        hide.current = setTimeout(() => setHover(false), 120);
+        hide.current = setTimeout(() => {
+          setHover(false);
+          if (!expanded) onPage?.(null);
+        }, 140);
       }}
       onKeyDown={(event) => {
-        if (event.key === "Escape") {
-          close();
-          trigger.current?.focus();
+        if (event.key === "Escape") { close(); trigger.current?.focus(); }
+        if (open && interactive && (event.key === "ArrowRight" || event.key === "ArrowLeft")) {
+          event.preventDefault();
+          onPage?.(event.key === "ArrowRight" ? nextPage.id : previousPage.id);
         }
       }}
     >
@@ -90,67 +122,62 @@ export function Notch({
       >
         <span />
       </button>
+      <div className="np-compact" aria-hidden="true">
+        <span className="album" data-track={file} />
+        <span className="np-wave">
+          {frame.slice(0, 4).map((band, i) => (
+            <i key={i} style={{ transform: `scaleY(${playing ? 0.2 + 0.8 * band / 100 : 0.2})` }} />
+          ))}
+        </span>
+      </div>
       <div className="notch-panel" id={panel} inert={!open}>
-        <svg
-          className="np-face"
-          viewBox="0 0 326 132"
-          preserveAspectRatio="none"
-          aria-hidden="true"
-        >
-          <path d={notchFacePath} />
-        </svg>
-        <div className="np-track">
-          <span className="album" data-track={file} aria-hidden="true" />
-          <div>
-            <strong>{title}</strong>
-            <small>{artist}</small>
+        {page === "music" ? (
+          <div className="np-music np-page">
+            <span className="album" data-track={file} aria-hidden="true" />
+            <div className="np-track">
+              <strong>{title}</strong>
+              <small>{artist}</small>
+            </div>
+            <div className="np-rail" aria-hidden="true"><i style={{ transform: `scaleX(${ratio})` }} /></div>
+            <div className="np-times" aria-hidden="true">
+              <small>{formatTime(time)}</small>
+              <small>−{formatTime(duration - time)}</small>
+            </div>
+            <div className="transport">
+              <button type="button" onClick={() => skip(-1)} aria-label="Previous demo track"><Icon name="previous" /></button>
+              <button type="button" onClick={toggle} aria-label={playing ? "Pause demo track" : "Play demo track"}><Icon name={playing ? "pause" : "play"} /></button>
+              <button type="button" onClick={() => skip(1)} aria-label="Next demo track"><Icon name="next" /></button>
+            </div>
           </div>
-          <span className="np-wave" aria-hidden="true">
-            {frame.slice(0, 6).map((band, i) => {
-              const strength = playing ? band / 100 : 0;
-              return (
-                <i
-                  key={i}
-                  style={{
-                    height:
-                      "calc(" +
-                      (2 + 19 * Math.sqrt(strength)) +
-                      " * var(--np-unit))",
-                    opacity: 0.55 + 0.45 * strength,
-                  }}
-                />
-              );
-            })}
-          </span>
-        </div>
-        <div className="np-rail" aria-hidden="true">
-          <i style={{ transform: "scaleX(" + time / duration + ")" }} />
-        </div>
-        <div className="transport">
-          <small>{formatTime(time)}</small>
-          <button
-            type="button"
-            onClick={() => skip(-1)}
-            aria-label="Previous demo track"
-          >
-            <Icon name="previous" />
+        ) : (
+          <img key={page} className="np-native-page np-page" width="1000" height={item.height * 2}
+            src={`/media/${item.asset}.png`} alt={`Native PULSE ${item.name} preview`} />
+        )}
+        {interactive && page === "tools" && (
+          <div className="np-tool-hitboxes" role="group" aria-label="Open a tool in the Island">
+            {directToolPages.map((tool) => (
+              <button key={tool.id} type="button" aria-label={`Open ${tool.name} preview`}
+                onClick={() => onPage?.(tool.id)} />
+            ))}
+          </div>
+        )}
+        {interactive && (page === "music" ? (
+          <button type="button" className="np-tools-entry" onClick={() => onPage?.("tools")}>
+            Tools <Icon name="chevron" />
           </button>
-          <button
-            type="button"
-            onClick={toggle}
-            aria-label={playing ? "Pause demo track" : "Play demo track"}
-          >
-            <Icon name={playing ? "pause" : "play"} />
-          </button>
-          <button
-            type="button"
-            onClick={() => skip(1)}
-            aria-label="Next demo track"
-          >
-            <Icon name="next" />
-          </button>
-          <small>−{formatTime(duration - time)}</small>
-        </div>
+        ) : (
+          <>
+            <button type="button" className="np-page-arrow" data-back="true"
+              onClick={() => onPage?.(page === "tools" ? "music" : "tools")}
+              aria-label={page === "tools" ? "Back to Music" : "Back to Quick Tools"}>
+              <Icon name="chevron" />
+            </button>
+            <button type="button" className="np-page-arrow"
+              onClick={() => onPage?.(nextPage.id)} aria-label={`Next Island preview: ${nextPage.name}`}>
+              <Icon name="chevron" />
+            </button>
+          </>
+        ))}
       </div>
     </div>
   );

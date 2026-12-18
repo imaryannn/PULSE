@@ -1,15 +1,15 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { gsap } from "gsap";
-import { ScrollTrigger } from "gsap/ScrollTrigger";
 import Lenis from "lenis";
 import { Bars, Icon } from "./icons";
-import { Dock, LyricLine, MenuBar, Notch, Wallpaper } from "./desktop";
+import { Dock, LyricLine, MenuBar, Notch, Wallpaper, islandDemoPages, type IslandDemoPage } from "./desktop";
 import { EdgeGlow } from "./edge-glow";
 import { formatTime, tracks, usePlayer } from "./player";
 
-gsap.registerPlugin(ScrollTrigger);
 const chapters = [
+  { id: "workspace", name: "Workspace", headline: "The new PULSE workspace.", copy: "The actual Mac app, with dedicated spaces for everyday tools, local file edits, and audio effects." },
+  { id: "tools", name: "Quick Tools", headline: "Everyday tools at a hover.", copy: "Open the Calendar, start a timer or stopwatch, or read a script. These are native PULSE views rendered with sample data." },
+  { id: "files", name: "File Actions", headline: "Drop a file on your Island.", copy: "A real PULSE File Actions preview. The actions adapt to the file, and the Mac app leaves your original untouched." },
   {
     id: "lyrics",
     name: "Live Lyrics",
@@ -26,7 +26,7 @@ const chapters = [
     id: "notch",
     name: "Dynamic Notch",
     headline: "Music, right where it belongs.",
-    copy: "Hover or tap the notch. Pause, skip, or go back a track.",
+    copy: "Hover or tap the Island, click Tools, then pick a card. No gestures needed.",
   },
   {
     id: "work",
@@ -175,320 +175,143 @@ function OnscreenLyrics({ style }: { style: number }) {
     </div>
   );
 }
+const nativeWorkspace = [
+  { name: "Overview", asset: "workspace-overview", alt: "PULSE Overview, with Island and Audio & Effects sections" },
+  { name: "Quick Tools", asset: "workspace-tools", alt: "PULSE Quick Tools workspace with direct Calendar, Timer, Stopwatch, and Teleprompter buttons" },
+  { name: "File Actions", asset: "workspace-files", alt: "PULSE File Actions workspace with dedicated Image, PDF, and Video options" },
+];
+const nativeTools = [
+  { name: "Launcher", asset: "island-tools-native", alt: "PULSE Quick Tools launcher in the black Island" },
+  { name: "Calendar", asset: "island-calendar-native", alt: "PULSE Calendar month view in the black Island" },
+  { name: "Timer", asset: "island-timer-native", alt: "PULSE countdown timer, with presets and start and reset controls" },
+  { name: "Stopwatch", asset: "island-stopwatch-native", alt: "PULSE Stopwatch with elapsed time and lap controls" },
+  { name: "Teleprompter", asset: "island-prompter-native", alt: "PULSE Teleprompter with sample script and reading controls" },
+];
+const filePreview = { asset: "island-files-native", alt: "PULSE File Actions for a sample image, including preview, convert, resize, and crop" };
+
 export function ProductTour() {
-  const trackRef = useRef<HTMLElement>(null),
-    sticky = useRef<HTMLDivElement>(null),
-    controller = useRef<ScrollTrigger | null>(null),
-    scroller = useRef<Lenis | null>(null);
-  const [chapter, setChapter] = useState(0),
-    [mode, setMode] = useState(0),
-    [style, setStyle] = useState(0),
-    [task, setTask] = useState(0),
-    [note, setNote] = useState("A small thought for later…"),
-    [expanded, setExpanded] = useState(false);
-  const active = useRef(0),
-    manualMode = useRef(false),
-    manualNotch = useRef(false);
-  function switchScene(next: number) {
-    if (active.current === next) return;
-    active.current = next;
-    manualMode.current = false;
-    manualNotch.current = false;
-    setChapter(next);
-    setExpanded(next === 2);
-  }
+  const trackRef = useRef<HTMLElement>(null);
+  const [chapter, setChapter] = useState(0);
+  const [workspace, setWorkspace] = useState(0);
+  const [tool, setTool] = useState(0);
+  const [mode, setMode] = useState(0);
+  const [style, setStyle] = useState(0);
+  const [task, setTask] = useState(0);
+  const [note, setNote] = useState("A small thought for later…");
+  const [expanded, setExpanded] = useState(false);
+  const [notchPage, setNotchPage] = useState<IslandDemoPage | null>(null);
+  const scene = chapters[chapter];
+  const native = scene.id === "workspace" ? nativeWorkspace[workspace]
+    : scene.id === "tools" ? nativeTools[tool] : scene.id === "files" ? filePreview : null;
+
   useEffect(() => {
-    const track = trackRef.current,
-      stage = sticky.current;
-    if (!track || !stage) return;
-    const mm = gsap.matchMedia();
-    mm.add("(prefers-reduced-motion: no-preference)", () => {
-      const lenis = new Lenis({
-        anchors: true,
-        duration: 0.76,
-        smoothWheel: true,
-      });
-      scroller.current = lenis;
-      const raf = (seconds: number) => lenis.raf(seconds * 1000);
-      lenis.on("scroll", ScrollTrigger.update);
-      gsap.ticker.add(raf);
-      gsap.from(".studio-heading", {
-        y: 28,
-        duration: 0.75,
-        ease: "power2.out",
-        scrollTrigger: {
-          trigger: ".studio-heading",
-          start: "top 90%",
-          once: true,
-        },
-        clearProps: "transform",
-      });
-      return () => {
-        gsap.ticker.remove(raf);
-        lenis.destroy();
-        scroller.current = null;
-      };
-    });
-    mm.add(
-      "(prefers-reduced-motion: no-preference) and (min-height: 560px)",
-      () => {
-        track.dataset.scrollTour = "true";
-        const timeline = gsap.timeline({
-          scrollTrigger: {
-            trigger: track,
-            start: "top top",
-            end: () =>
-              "+=" + Math.max(1, track.offsetHeight - stage.offsetHeight),
-            invalidateOnRefresh: true,
-            scrub: 0.32,
-            onUpdate: (self) => {
-              const progress = Math.min(3.999, self.progress * 4),
-                next = Math.floor(progress);
-              switchScene(next);
-              if (next === 1 && !manualMode.current)
-                setMode(Math.min(2, Math.floor((progress - 1) * 3)));
-            },
-          },
-        });
-        controller.current = timeline.scrollTrigger ?? null;
-        timeline
-          .to(".tour-display .wallpaper", {
-            scale: 1.065,
-            xPercent: -1.1,
-            duration: 1,
-            ease: "none",
-          })
-          .to(".tour-display .wallpaper", {
-            scale: 1.13,
-            xPercent: 1,
-            duration: 1,
-            ease: "sine.inOut",
-          })
-          .to(".tour-display .wallpaper", {
-            scale: 1.02,
-            xPercent: 0,
-            duration: 2,
-            ease: "sine.inOut",
-          });
-        return () => {
-          controller.current = null;
-          delete track.dataset.scrollTour;
-        };
-      },
-    );
-    const obs = new IntersectionObserver(([entry]) => {
-      stage.dataset.visible = String(entry.isIntersecting);
-    });
-    obs.observe(stage);
+    let lenis: Lenis | undefined;
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      lenis = new Lenis({ anchors: true, autoRaf: true, duration: 0.76 });
+    }
     const followHash = () => {
       const name = window.location.hash.slice(1);
-      const index = chapters.findIndex((c) => c.id === name);
-      if (name === "features") {
-        switchScene(0);
-        return;
-      }
+      const index = chapters.findIndex((item) => item.id === name);
       if (index < 0) return;
-      select(index);
-      if (!controller.current) track.scrollIntoView({ block: "start" });
+      setChapter(index);
+      setExpanded(false);
+      setNotchPage(null);
+      trackRef.current?.scrollIntoView({ block: "start" });
     };
     followHash();
     window.addEventListener("hashchange", followHash);
-    document.fonts?.ready.then(() => {
-      if (track.isConnected) ScrollTrigger.refresh();
-    });
-    return () => {
-      window.removeEventListener("hashchange", followHash);
-      obs.disconnect();
-      mm.revert();
-    };
+    return () => { lenis?.destroy(); window.removeEventListener("hashchange", followHash); };
   }, []);
-  useEffect(() => {
-    if (chapter !== 2 || matchMedia("(prefers-reduced-motion: reduce)").matches)
-      return;
-    const timeout = setTimeout(() => {
-      if (!manualNotch.current) setExpanded(false);
-    }, 4800);
-    return () => clearTimeout(timeout);
-  }, [chapter]);
-  function select(i: number) {
-    const trigger = controller.current;
-    if (trigger) {
-      const target =
-        trigger.start + ((trigger.end - trigger.start) * (i + 0.08)) / 4;
-      if (scroller.current)
-        scroller.current.scrollTo(target, { immediate: true });
-      else window.scrollTo({ top: target, behavior: "instant" });
-    }
-    switchScene(i);
-  }
-  function showNotch(value: boolean) {
-    manualNotch.current = true;
-    setExpanded(value);
-  }
-  const scene = chapters[chapter];
+
   return (
-    <section
-      className="tour-track"
-      id="features"
-      ref={trackRef}
-      aria-label="Interactive Pulse desktop"
-    >
-      <div className="tour-sticky" ref={sticky}>
+    <section className="tour-track pulse-native-tour" id="features" ref={trackRef} aria-label="Interactive Pulse desktop">
+      <div className="tour-sticky" data-visible="true">
         <div className="tour-inner wrap">
           <nav className="chapter-rail" aria-label="Product demonstrations">
-            {chapters.map((c, i) => (
-              <button
-                key={c.id}
-                onClick={() => select(i)}
-                aria-pressed={i === chapter}
-                aria-controls="pulse-desktop-preview"
-              >
-                <span />
-                {c.name}
-              </button>
+            {chapters.map((item, index) => (
+              <button key={item.id} onClick={() => { setChapter(index); setExpanded(false); setNotchPage(null); }}
+                aria-pressed={index === chapter} aria-controls="pulse-desktop-preview"><span />{item.name}</button>
             ))}
           </nav>
           <div className="tour-viewport" id="pulse-desktop-preview">
             <div className="macbook">
               <div className="macbook-lid">
-                <div
-                  className={"tour-display scene-" + scene.id + " mode-" + mode}
-                >
+                <div className={"tour-display scene-" + scene.id + " mode-" + mode + (native ? " with-native" : "")}>
                   <Wallpaper priority />
                   <div className="photo-tone" />
-                  <EdgeGlow mode={chapter === 1 ? mode : 0} />
-                  <MenuBar
-                    name={
-                      chapter === 3
-                        ? ["Editor", "Browser", "Notes"][task]
-                        : "Finder"
-                    }
-                  />
-                  <Notch expanded={expanded} onExpanded={showNotch} />
-                  {chapter === 3 && (
-                    <WorkWindow task={task} note={note} onNote={setNote} />
+                  {!native && <EdgeGlow mode={scene.id === "edge" ? mode : 0} />}
+                  <MenuBar name={scene.id === "work" ? ["Editor", "Browser", "Notes"][task] : "Finder"} />
+                  {native ? (
+                    <img key={native.asset} className={"native-in-mac " + (scene.id === "workspace" ? "native-workspace" : "native-island")}
+                      src={`/media/${native.asset}.png`} alt={native.alt} decoding="async" />
+                  ) : (
+                    <>
+                      <Notch key={scene.id} expanded={expanded} onExpanded={setExpanded} interactive={scene.id === "notch"} selectedPage={notchPage} onPage={setNotchPage} />
+                      {scene.id === "work" && <WorkWindow task={task} note={note} onNote={setNote} />}
+                      <div className="lyric-layer" aria-hidden={scene.id !== "lyrics" && scene.id !== "work"}><OnscreenLyrics style={style} /></div>
+                    </>
                   )}
-                  <div
-                    className="lyric-layer"
-                    aria-hidden={chapter !== 0 && chapter !== 3}
-                  >
-                    <OnscreenLyrics style={style} />
-                  </div>
                   <Dock />
                 </div>
               </div>
               <div className="macbook-base" aria-hidden="true" />
             </div>
           </div>
-          <PreviewTransport />
-          <div className="scene-notes">
-            <div className="scene-copy" key={scene.id}>
-              <h2>{scene.headline}</h2>
-              <p>{scene.copy}</p>
+          {!native && <PreviewTransport />}
+          {scene.id === "notch" && (
+            <div className="island-demo-controls">
+              <Options label="Choose an Island preview" options={islandDemoPages.map(({ name }) => name)}
+                value={expanded && notchPage ? islandDemoPages.findIndex(({ id }) => id === notchPage) : -1}
+                onChange={(index) => { setNotchPage(islandDemoPages[index].id); setExpanded(true); }} />
             </div>
-            {chapter === 0 ? (
-              <Options
-                label="Lyric style"
-                options={["Kinetic", "Clean", "Editorial"]}
-                value={style}
-                onChange={setStyle}
-              />
-            ) : chapter === 1 ? (
-              <Options
-                label="Motion pattern"
-                options={modes}
-                value={mode}
-                onChange={(i) => {
-                  manualMode.current = true;
-                  setMode(i);
-                }}
-              />
-            ) : chapter === 2 ? (
-              <button
-                className="try-notch"
-                onClick={() => showNotch(!expanded)}
-                aria-pressed={expanded}
-              >
-                <Icon name="cursor" size={16} />
-                {expanded ? "Tuck away the controls" : "Try the notch"}
-              </button>
-            ) : (
-              <Options
-                label="Desktop activity"
-                options={activities}
-                value={task}
-                onChange={setTask}
-              />
-            )}
+          )}
+          <div className="scene-notes">
+            <div className="scene-copy" key={scene.id}><h2>{scene.headline}</h2><p>{scene.copy}</p>
+              {native && <a className="native-full-link" href={`/media/${native.asset}.png`} target="_blank" rel="noreferrer">View native capture ↗</a>}
+            </div>
+            {scene.id === "workspace" ? <Options label="Workspace pages" options={nativeWorkspace.map((item) => item.name)} value={workspace} onChange={setWorkspace} />
+              : scene.id === "tools" ? <Options label="Native Island tools" options={nativeTools.map((item) => item.name)} value={tool} onChange={setTool} />
+              : scene.id === "lyrics" ? <Options label="Lyric style" options={["Kinetic", "Clean", "Editorial"]} value={style} onChange={setStyle} />
+              : scene.id === "edge" ? <Options label="Motion pattern" options={modes} value={mode} onChange={setMode} />
+              : scene.id === "notch" ? (
+                  <button className="try-notch" onClick={() => { if (expanded) setNotchPage(null); setExpanded(!expanded); }} aria-pressed={expanded}><Icon name="cursor" size={16} />{expanded ? "Tuck away the controls" : "Try the notch"}</button>
+                )
+              : scene.id === "work" ? <Options label="Desktop activity" options={activities} value={task} onChange={setTask} />
+              : null}
           </div>
         </div>
       </div>
     </section>
   );
 }
-const panels = [
-  {
-    name: "Edge Glow",
-    id: "glow",
-    copy: "Adjust the thickness, softness and intensity. Pull a palette from your album artwork or pick your own.",
-  },
-  {
-    name: "Live Lyrics",
-    id: "lyrics",
-    copy: "Choose your typefaces, word sizes and colours. Import a timed LRC file or let Pulse find a match.",
-  },
-  {
-    name: "Dynamic Notch",
-    id: "notch",
-    copy: "Connect Spotify or Music for album artwork, playback controls and track information.",
-  },
+const studioScreens = [
+  { name: "Overview", asset: "workspace-overview.png", copy: "The PULSE home screen brings music, files, and tools into one Mac app." },
+  { name: "Quick Tools", asset: "workspace-tools.png", copy: "Open Calendar, Timer, Stopwatch, or Teleprompter right from Studio." },
+  { name: "File Actions", asset: "workspace-files.png", copy: "Pick an image, PDF, or video and edit it right on your Mac." },
+  { name: "Music & Notch", asset: "studio-notch-current.png", copy: "Set up playback and the Dynamic Notch from the native settings." },
 ];
+
 export function StudioGallery() {
   const [active, setActive] = useState(0);
-  const panel = panels[active];
+  const screen = studioScreens[active];
+  const src = `/media/${screen.asset}`;
   return (
-    <section className="studio">
-      <div className="wrap studio-layout">
-        <h2 className="studio-heading">
-          Your music. <br />
-          Your rules.
-        </h2>
-        <div
-          className="studio-tabs"
-          role="group"
-          aria-label="Pulse settings panels"
-        >
-          {panels.map((p, i) => (
-            <button
-              key={p.id}
-              onClick={() => setActive(i)}
-              aria-pressed={active === i}
-            >
-              <Icon
-                name={i === 0 ? "edge" : i === 1 ? "lyrics" : "notch"}
-                size={18}
-              />
-              {p.name}
-            </button>
-          ))}
-        </div>
-        <figure className="studio-figure">
-          <div className="native-window">
-            <div className="titlebar" aria-hidden="true">
-              <i />
-              <i />
-              <i />
-              <span>PULSE</span>
-            </div>
-            <img
-              width="1516"
-              height="1090"
-              loading="lazy"
-              src={"/media/studio-" + panel.id + ".webp"}
-              alt={"Native " + panel.name + " settings in Pulse for macOS"}
-            />
+    <section className="pulse-studio-section" id="studio" aria-labelledby="studio-title">
+      <div className="pulse-shell pulse-studio-layout">
+        <div className="pulse-studio-content">
+          <div className="pulse-studio-intro">
+            <p className="pulse-kicker">The native Mac app</p>
+            <h2 id="studio-title">Inside PULSE Studio.</h2>
+            <p>The Island is there when you need it. Studio gives you the full window for choosing tools, editing files, and fine-tuning audio effects.</p>
           </div>
-          <figcaption>{panel.copy}</figcaption>
+          <div className="pulse-studio-rail">
+            <Options label="PULSE app screenshots" options={studioScreens.map(({ name }) => name)} value={active} onChange={setActive} />
+            <a href={src} target="_blank" rel="noreferrer">View full screenshot ↗</a>
+          </div>
+        </div>
+        <figure className="pulse-studio-capture">
+          <img src={src} width="1780" height="1080" loading="lazy" decoding="async" alt={`Native PULSE Studio: ${screen.name}`} />
+          <figcaption aria-live="polite"><span>{screen.name}</span><span>{screen.copy}</span></figcaption>
         </figure>
       </div>
     </section>

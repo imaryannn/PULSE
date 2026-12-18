@@ -1,0 +1,2 @@
+Google Fonts collection: https://github.com/google/fonts/tree/bf1e2201acda91e991bb51400eef56465b7f10e3/ofl
+Unmodified fonts distributed under their corresponding SIL Open Font License texts in this directory.

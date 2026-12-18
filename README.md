@@ -1,59 +1,84 @@
 <p align="center">
-  <img src="Resources/PulseLogo.png" width="144" alt="Pulse logo" />
+  <img src="website/public/media/pulse-icon.png" width="96" alt="PULSE app icon" />
 </p>
 
-# Pulse for macOS
+# PULSE for macOS
 
-**Don’t just listen. Feel it.**
+**Your music, quick tools, and file actions. All from your Mac’s notch.**
 
-Pulse is a free, native menu bar app for **Apple silicon Macs running macOS 14.4 or later**. It brings timed lyrics, sound-reactive lighting, and playback controls to your desktop.
+PULSE is a free, native menu bar app for **Apple silicon Macs on macOS 14.4 or later**. Hover at the top of your screen for playback or everyday utilities, and drag a file there to edit or convert it. It works on displays with or without a physical notch.
 
-![The Pulse website’s MacBook preview showing Live Lyrics and Edge Glow](docs/screenshots/desktop-demo.jpg)
+[Explore PULSE ↗](https://feelpulse.vercel.app/)
 
-*Captured from the interactive desktop demo on the Pulse website.*
+![PULSE Studio overview with the Quick Tools, File Actions, and Music & Notch pages in the sidebar](docs/screenshots/studio-overview.png)
 
-## What Pulse does
+## Meet the Island
 
-- **Live Lyrics** shows a dimmed line and lights up the words as playback reaches them. Choose Kinetic, Clean, or Editorial typography and adjust the font, size, colors, position, and timing. The overlay lets clicks pass through and hides when playback pauses.
-- **Edge Glow** draws an audio-reactive light around your display. Adjust its motion, spread, brightness, intensity, and colors, or follow the artwork from your connected player.
-- **Dynamic Notch** expands below the camera cutout on hover. Connect Spotify or Apple Music for track details and playback controls. On displays without a cutout.
+| When you… | PULSE lets you… |
+| --- | --- |
+| **Play music** | See artwork and progress and control Spotify or Apple Music. For other system audio, see a live spectrum. |
+| **Need a quick tool** | Open Calendar, Timer, Stopwatch, or Teleprompter without opening a separate window. When no audio is playing, Quick Tools replaces the player. |
+| **Drop a file** | Preview it or pick actions for its type, right inside the Island. |
 
-## Screenshots
+Hover to expand the Island. Swipe left or right with two fingers to move between tools, or open one from Quick Tools. Move the pointer away to collapse it. A running timer or stopwatch keeps going.
 
-| Live Lyrics settings | Edge Glow settings | Dynamic Notch settings |
-| :---: | :---: | :---: |
-| ![Live Lyrics settings with a kinetic text preview and typography controls](website/public/media/studio-lyrics.webp) | ![Edge Glow settings with motion presets and light controls](website/public/media/studio-glow.webp) | ![Dynamic Notch settings with a system playback preview](website/public/media/studio-notch.webp) |
+- **Calendar:** Browse the month and see events for the selected day after granting Calendar access. PULSE doesn’t edit events.
+- **Timer & Stopwatch:** Start or pause a countdown, or track elapsed time and record laps.
+- **Teleprompter:** Paste or type a script, adjust scroll speed and text size, and mirror the text when you need to.
 
-*Captured from Pulse’s native settings window.*
+### File Actions
 
-## Install
+| Drop a… | Actions |
+| --- | --- |
+| **Image** | Preview, convert between PNG and JPEG, resize by percentage with a live dimensions preview, or crop with freeform handles and aspect-ratio presets. |
+| **PDF** | Merge PDFs in your chosen order; extract, split, or rotate selected pages; or export pages as PNG or JPEG. |
+| **Video** | Trim with a thumbnail filmstrip and draggable handles, extract MP3 audio, or export MP4 using H.264 or HEVC, with a 720p option. |
 
-Build the installer from this repository using Apple’s Command Line Tools. On a Mac with the tools installed, run:
+Exports run on your Mac, leave the originals untouched, and create new files. Video and audio exports need FFmpeg (`brew install ffmpeg` if you use Homebrew).
+
+## Inside PULSE Studio
+
+Studio brings Music & Notch, Live Lyrics, Edge Glow, Quick Tools, and File Actions together. Open it from the PULSE menu bar icon.
+
+- **Live Lyrics** highlights words as the track plays. Pick a typography style and customize the font, position, size, colors, and timing. The overlay doesn’t intercept clicks and hides when playback pauses.
+- **Edge Glow** traces your screen with light that reacts to audio. Choose your own colors or follow the album artwork, and adjust the brightness, spread, intensity, and motion.
+
+### The Island in action
+
+| Quick Tools | File Actions |
+| :---: | :---: |
+| ![Expanded Island showing Calendar, Timer, Stopwatch, and Teleprompter](docs/screenshots/island-quick-tools.png) | ![Expanded Island showing Preview, Save PNG, Resize Image, and Crop Image for a sample file](docs/screenshots/island-file-actions.png) |
+
+[See the Music & Notch settings](docs/screenshots/studio-music-and-notch.png)
+
+## Install and set up
+
+Get the installer from the [PULSE website](https://feelpulse.vercel.app/), or build it locally with Apple’s Xcode or Command Line Tools:
 
 ```sh
 bash Scripts/package.sh
 open build/pulse.dmg
 ```
 
-1. Drag **PULSE** into **Applications**, then open it from there. The settings window appears and Pulse adds its icon to the menu bar.
-2. Choose **Enable System Audio** and grant access for the desktop effects. If the meter stays silent, check **System Settings → Privacy & Security → Screen & System Audio Recording**.
-3. For Live Lyrics and playback controls, connect **Spotify** or **Music** from Pulse and allow Automation when macOS asks.
+1. Drag **PULSE** into **Applications** and open it. Find the PULSE icon in your menu bar.
+2. For audio-reactive effects, choose **Enable System Audio** and grant access when asked. If the meter stays silent, check **System Settings → Privacy & Security → Screen & System Audio Recording**. You can skip this for Quick Tools and File Actions.
+3. For track details, playback controls, and Live Lyrics, connect **Spotify** or **Apple Music** in PULSE and allow Automation when prompted.
+4. To show events in the Island, open **Calendar → Enable Calendar Access** and grant permission.
 
-For a macOS launch prompt, see [Apple’s guide to opening apps safely](https://support.apple.com/en-us/102445).
+If macOS blocks a copy you downloaded and trust, follow [Apple’s guide to opening apps safely](https://support.apple.com/en-us/102445).
 
-### How lyric timing works
+### Lyrics and privacy
 
-Pulse uses imported LRC files first, then timed lyrics embedded in Apple Music tracks, then synced matches from LRCLIB if lookup is enabled. Enhanced LRC can supply word timestamps. For line-only LRC, Pulse estimates when to highlight each word between line cues. Use **Timing correction** if the words are consistently early or late.
+PULSE tries imported LRC files first, then timed lyrics embedded in Apple Music tracks, then synced matches from LRCLIB if you’ve enabled lookup. Enhanced LRC can supply word timestamps. For line-only files, PULSE estimates word timing between line cues. Use **Timing correction** if the highlight consistently leads or lags the track.
 
-System audio is analyzed in memory through a Core Audio process tap. Pulse does not record it to disk. Optional LRCLIB searches send track metadata, not audio. Turn off **Find timed lyrics on LRCLIB** to use local lyrics only.
+A Core Audio process tap analyzes system audio in memory without recording it to disk. Optional LRCLIB searches send track metadata, not audio. You can turn off **Find timed lyrics on LRCLIB** to keep lyric sources local.
 
 ## Develop
 
 ```sh
-bash Scripts/build.sh       # Compile and sign build/PULSE.app
+bash Scripts/build.sh       # Builds and signs build/PULSE.app
 ```
 
-The app is written in Swift with AppKit and SwiftUI. One Accelerate FFT feeds the visual effects, and Metal renders the Edge Glow. The build defaults to ad-hoc signing. Set `PULSE_SIGN_IDENTITY` to use a local signing identity.
+PULSE uses Swift, AppKit, and SwiftUI. Accelerate analyzes the audio spectrum, and Metal renders Edge Glow. The build uses ad-hoc signing by default; set `PULSE_SIGN_IDENTITY` to use a local signing identity.
 
-- [Website](website/README.md) · Next.js product tour, local development, and deployment configuration.
-- [Release checklist](docs/release.md) · First push, installer, and website setup.
+[Website development](website/README.md) · [Release checklist](docs/release.md)
