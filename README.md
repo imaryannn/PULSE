@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="website/public/media/pulse-icon.png" width="96" alt="PULSE app icon" />
+  <img src="Resources/PulseIcon.png" width="96" alt="PULSE app icon" />
 </p>
 
 # PULSE for macOS
