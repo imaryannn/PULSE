@@ -6,13 +6,20 @@ import UniformTypeIdentifiers
 enum IslandExport: String, Sendable {
     case png = "PNG", jpeg = "JPEG", pdf = "PDF", mp3 = "MP3", h264 = "H.264", hevc = "HEVC"
     case resizeJPEG = "Resize JPEG", cropPNG = "Crop PNG", firstPage = "First PDF Page", smallMP4 = "720p MP4", trimMP4 = "Trim Video"
+    case imagesPDF = "Images to PDF"
     case extractPDF = "Extract Pages", rotatePDF = "Rotate Pages", splitPDF = "Split PDF"
     case pagesPNG = "PDF to PNG", pagesJPEG = "PDF to JPG"
+    var supportsBatchCopies: Bool {
+        switch self {
+        case .png, .jpeg, .resizeJPEG, .mp3, .h264, .hevc, .smallMP4, .splitPDF, .pagesPNG, .pagesJPEG: return true
+        default: return false
+        }
+    }
     var suffix: String {
         switch self {
         case .png, .cropPNG, .pagesPNG: return "png"
         case .jpeg, .resizeJPEG, .pagesJPEG: return "jpg"
-        case .pdf, .firstPage, .extractPDF, .rotatePDF, .splitPDF: return "pdf"
+        case .pdf, .imagesPDF, .firstPage, .extractPDF, .rotatePDF, .splitPDF: return "pdf"
         case .mp3: return "mp3"
         case .h264, .hevc, .smallMP4, .trimMP4: return "mp4"
         }
@@ -33,6 +40,7 @@ enum IslandCrop: String, CaseIterable, Identifiable, Sendable {
 
 struct IslandImageEdit: Sendable {
     var longEdge = 1600
+    var resizePercent: Double? = nil
     var crop = IslandCrop.square
     var position = CGPoint(x: 0.5, y: 0.5)
     var customRect = CGRect(x: 0.08, y: 0.08, width: 0.84, height: 0.84)
@@ -56,6 +64,9 @@ enum IslandFileExport {
 
     static func run(_ job: IslandExport, _ inputs: [URL], edit: IslandImageEdit = .init()) throws -> URL {
         guard let first = inputs.first, inputs.allSatisfy(\.isFileURL) else { throw Issue("No local file selected") }
+        guard inputs.count == 1 || job == .pdf || job == .imagesPDF else {
+            throw Issue("Choose a batch action for multiple files")
+        }
         let fm = FileManager.default
         let work = fm.temporaryDirectory.appendingPathComponent("pulse-export-" + UUID().uuidString, isDirectory: true)
         try fm.createDirectory(at: work, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
@@ -67,13 +78,14 @@ enum IslandFileExport {
         switch job {
         case .png, .jpeg, .resizeJPEG, .cropPNG: try image(first, to: temp, job: job, edit: edit)
         case .pdf: try merge(inputs, to: temp)
+        case .imagesPDF: try imagesToPDF(inputs, to: temp)
         case .firstPage: try extractFirstPage(first, to: temp)
         case .extractPDF, .rotatePDF, .splitPDF, .pagesPNG, .pagesJPEG:
             try editPDF(first, to: temp, job: job, edit: edit, directory: isDirectory)
         case .mp3, .h264, .hevc, .smallMP4, .trimMP4: try media(first, to: temp, job: job, edit: edit)
         }
         let folder = first.deletingLastPathComponent()
-        let baseName = job == .pdf ? "Merged" : first.deletingPathExtension().lastPathComponent
+        let baseName = job == .pdf ? "Merged" : job == .imagesPDF ? "Images" : first.deletingPathExtension().lastPathComponent
         let stem: String
         switch job {
         case .h264: stem = baseName + " (H.264)"
@@ -131,9 +143,11 @@ enum IslandFileExport {
             throw Issue("Couldn’t read this image or it’s too large")
         }
         guard CGImageSourceGetCount(source) == 1 else { throw Issue("Only still images can be converted") }
+        let longest = max(width, height)
+        let requested = edit.resizePercent.map { Int((Double(longest) * min(100, max(1, $0)) / 100).rounded()) } ?? edit.longEdge
         let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
                                        kCGImageSourceCreateThumbnailWithTransform: true,
-                                       kCGImageSourceThumbnailMaxPixelSize: resize ? min(max(1, edit.longEdge), max(width, height)) : max(width, height)]
+                                       kCGImageSourceThumbnailMaxPixelSize: resize ? min(max(1, requested), longest) : longest]
         guard let original = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
             throw Issue("Couldn’t decode this image")
         }
@@ -175,6 +189,49 @@ enum IslandFileExport {
         let properties: [CFString: Any] = png ? [:] : [kCGImageDestinationLossyCompressionQuality: resize ? 0.78 : 0.92]
         CGImageDestinationAddImage(destination, image, properties as CFDictionary)
         guard CGImageDestinationFinalize(destination) else { throw Issue("Couldn’t save the image copy") }
+    }
+
+    private static func imagesToPDF(_ files: [URL], to output: URL) throws {
+        guard !files.isEmpty, let context = CGContext(output as CFURL, mediaBox: nil, nil) else {
+            throw Issue("Couldn’t create the PDF")
+        }
+        defer { context.closePDF() }
+        for file in files {
+            try autoreleasepool {
+                guard let source = CGImageSourceCreateWithURL(file as CFURL, nil),
+                      CGImageSourceGetCount(source) == 1,
+                      let size = dimensions(file), size.width > 0, size.height > 0,
+                      size.width * size.height <= 80_000_000 else {
+                    throw Issue("Can’t read \(file.lastPathComponent) as a still image")
+                }
+                let options: [CFString: Any] = [
+                    kCGImageSourceCreateThumbnailFromImageAlways: true,
+                    kCGImageSourceCreateThumbnailWithTransform: true,
+                    kCGImageSourceThumbnailMaxPixelSize: max(size.width, size.height)
+                ]
+                guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+                    throw Issue("Couldn’t decode \(file.lastPathComponent)")
+                }
+                let scale = min(1, 1440.0 / Double(max(image.width, image.height)))
+                var bounds = CGRect(x: 0, y: 0, width: Double(image.width) * scale, height: Double(image.height) * scale)
+                let box = Data(bytes: &bounds, count: MemoryLayout<CGRect>.size)
+                context.beginPDFPage([kCGPDFContextMediaBox: box] as CFDictionary)
+                context.setFillColor(CGColor(gray: 1, alpha: 1))
+                context.fill(bounds)
+                context.draw(image, in: bounds)
+                context.endPDFPage()
+            }
+        }
+    }
+
+    static func runBatchCopy(_ job: IslandExport, file: URL, edit: IslandImageEdit) throws -> URL {
+        guard job.supportsBatchCopies else { throw Issue("Unsupported batch action") }
+        var settings = edit
+        if job == .pagesPNG || job == .pagesJPEG {
+            guard let count = pdfPageCount(file) else { throw Issue("Can’t read this PDF") }
+            settings.pages = Array(1...count)
+        }
+        return try run(job, [file], edit: settings)
     }
 
     private static func merge(_ files: [URL], to output: URL) throws {

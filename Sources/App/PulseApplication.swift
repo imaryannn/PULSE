@@ -81,11 +81,11 @@ final class PulseDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard let window else { return }
         let chooser = NSOpenPanel()
         chooser.allowedContentTypes = kind.types
-        chooser.allowsMultipleSelection = kind == .pdf
+        chooser.allowsMultipleSelection = true
         chooser.canChooseDirectories = false
         chooser.canCreateDirectories = false
         chooser.prompt = "Open in Island"
-        chooser.message = kind == .pdf ? "Choose one PDF to edit, or several to merge." : "Choose a file to open its actions in the Island."
+        chooser.message = "Choose one or more files to open their actions in the Island."
         chooser.beginSheetModal(for: window) { [weak self, weak window] response in
             guard response == .OK else { return }
             self?.dropShelf.openSelection(chooser.urls, on: window?.screen)

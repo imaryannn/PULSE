@@ -300,17 +300,18 @@ struct DialRow: View {
 }
 
 enum StudioFileKind: String, CaseIterable, Identifiable {
-    case images = "Images", pdf = "PDFs", media = "Video"
+    case mixed = "Any supported files", images = "Images", pdf = "PDFs", media = "Video"
     var id: Self { self }
     var symbol: String {
-        switch self { case .images: "photo"; case .pdf: "doc.richtext"; case .media: "film" }
+        switch self { case .mixed: "document.on.document"; case .images: "photo"; case .pdf: "doc.richtext"; case .media: "film" }
     }
     var types: [UTType] {
-        switch self { case .images: [.image]; case .pdf: [.pdf]; case .media: [.movie] }
+        switch self { case .mixed: [.image, .pdf, .movie]; case .images: [.image]; case .pdf: [.pdf]; case .media: [.movie] }
     }
     var actions: String {
         switch self {
-        case .images: "Custom crop, resize, PNG and JPEG"
+        case .mixed: "Select images, PDFs and videos together"
+        case .images: "Batch PDF, PNG, JPEG and resize; custom crop"
         case .pdf: "Merge, split, rotate, extract pages, PNG and JPEG"
         case .media: "Filmstrip trim, MP3 audio extraction, H.264, HEVC and 720p"
         }
@@ -439,9 +440,9 @@ private struct StudioFilesPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label("Drop a file on the Island", systemImage: "arrow.down.to.line")
+            Label("Drop files on the Island", systemImage: "arrow.down.to.line")
                 .font(.system(size: 17, weight: .semibold))
-            Caption(text: "Or choose a file below. PULSE only opens its available actions; it doesn’t export until you ask.")
+            Caption(text: "Or choose one or more files below. PULSE groups them by type and only exports when you ask.")
         }.modifier(StudioSettingsSurface())
         VStack(spacing: 0) {
             ForEach(StudioFileKind.allCases) { kind in

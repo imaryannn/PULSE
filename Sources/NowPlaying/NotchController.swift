@@ -367,6 +367,15 @@ private final class NotchSurface {
         if focus { panel.makeKeyAndOrderFront(nil) } else { panel.orderFrontRegardless() }
     }
 
+    var fileShelfIsKey: Bool { isShowingShelf && panel.isKeyWindow }
+
+    func focusFileShelf() {
+        guard isShowingShelf else { return }
+        (panel as? NowPlayingPanel)?.shelfCanBecomeKey = true
+        panel.becomesKeyOnlyIfNeeded = false
+        panel.makeKeyAndOrderFront(nil)
+    }
+
     func dismissShelf() {
         guard isShowingShelf else { return }
         stopShelfAnimation()
@@ -619,6 +628,12 @@ final class NotchController {
         for other in surfaces.values where other !== surface { other.dismissTools(); other.dismissShelf() }
         surface.presentShelf(focus: allowFallback, makeContent: makeContent)
         return true
+    }
+
+    var fileShelfIsKey: Bool { surfaces.values.contains { $0.fileShelfIsKey } }
+
+    func focusFileShelf() {
+        surfaces.values.forEach { $0.focusFileShelf() }
     }
 
     func resizeIslandFiles(height: CGFloat) {

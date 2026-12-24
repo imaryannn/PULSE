@@ -1,436 +1,6 @@
 import AppKit
-import AVFoundation
-import QuickLookThumbnailing
 import SwiftUI
 import UniformTypeIdentifiers
-
-@MainActor
-final class IslandFileActions: ObservableObject {
-    enum Phase: Equatable { case target, preparing, ready, preview, info, resize, crop, pdfPages, mergeOrder, trim, exporting, failed }
-
-    @Published private(set) var phase = Phase.target
-    @Published private(set) var files: [URL] = []
-    @Published private(set) var thumbnail: NSImage?
-    @Published private(set) var feedback = ""
-    @Published private(set) var compact = false
-    @Published private(set) var output: URL?
-    var resizing: (() -> Void)?
-    var isConverting: Bool { phase == .exporting }
-    var canCollectPDFs: Bool { !files.isEmpty && files.allSatisfy { type($0)?.conforms(to: .pdf) == true } }
-    var canMerge: Bool { files.count > 1 && canCollectPDFs }
-    var isPDF: Bool { files.count == 1 && primary.map { type($0)?.conforms(to: .pdf) == true } == true }
-    var isImage: Bool { files.count == 1 && primary.map { type($0)?.conforms(to: .image) == true } == true }
-    var isMovie: Bool { files.count == 1 && primary.map { type($0)?.conforms(to: .movie) == true } == true }
-
-    var expandedHeight: CGFloat {
-        switch phase {
-        case .target, .preparing, .exporting, .failed: 48
-        case .ready: isPDF ? 222 : canPreview || isMovie || canMerge ? 180 : 136
-        case .info: 112
-        case .resize: 178
-        case .crop: 400
-        case .mergeOrder: 220
-        case .pdfPages: 259
-        case .trim: 341
-        case .preview: 238
-        }
-    }
-
-    private func type(_ file: URL) -> UTType? { UTType(filenameExtension: file.pathExtension) }
-
-    func setCompact(_ value: Bool) {
-        guard compact != value else { return }
-        compact = value
-        resizing?()
-    }
-
-    @Published var resizePercent: Double = 50
-    @Published private(set) var imageSize: CGSize?
-    @Published var cropRatio = IslandCrop.custom
-    @Published var customCrop = CGRect(x: 0.08, y: 0.08, width: 0.84, height: 0.84)
-    @Published var cropPosition = CGPoint(x: 0.5, y: 0.5)
-    @Published private(set) var cropImage: CGImage?
-
-    var resizedSize: CGSize? {
-        guard let size = imageSize, size.width > 0, size.height > 0 else { return nil }
-        let maxEdge = max(size.width, size.height)
-        let scale = max(1, (maxEdge * resizePercent / 100).rounded()) / maxEdge
-        return CGSize(width: max(1, (size.width * scale).rounded()), height: max(1, (size.height * scale).rounded()))
-    }
-
-    func chooseLongEdge(_ pixels: Int) {
-        guard let size = imageSize else { return }
-        resizePercent = min(100, max(1, 100 * Double(pixels) / max(size.width, size.height)))
-    }
-
-    func showResize() {
-        guard isImage, let file = primary else { return }
-        feedback = ""
-        imageSize = IslandFileExport.dimensions(file)
-        chooseLongEdge(1600)
-        set(.resize)
-    }
-
-    func showCrop() {
-        guard isImage, let file = primary else { return }
-        feedback = ""
-        cropRatio = .custom
-        resetCropFrame()
-        cropImage = nil
-        set(.crop)
-        Task { @MainActor [weak self] in
-            let image = await Task.detached(priority: .userInitiated) { IslandFileExport.imagePreview(file) }.value
-            guard let self, self.phase == .crop, self.primary == file else { return }
-            self.cropImage = image
-            if image == nil { self.feedback = "Couldn’t open image" }
-        }
-    }
-
-    func chooseCropRatio(_ ratio: IslandCrop) {
-        guard cropRatio != ratio else { return }
-        cropRatio = ratio
-        if ratio != .custom { cropPosition = CGPoint(x: 0.5, y: 0.5) }
-    }
-
-    func resetCropFrame() {
-        cropPosition = CGPoint(x: 0.5, y: 0.5)
-        customCrop = CGRect(x: 0.08, y: 0.08, width: 0.84, height: 0.84)
-    }
-
-    func saveResize() {
-        guard let size = resizedSize else { return }
-        export(.resizeJPEG, edit: IslandImageEdit(longEdge: Int(max(size.width, size.height))))
-    }
-
-    func saveCrop() {
-        guard cropImage != nil else { return }
-        export(.cropPNG, edit: IslandImageEdit(crop: cropRatio, position: cropPosition, customRect: customCrop))
-    }
-
-    func showInfo() { feedback = ""; set(.info) }
-    func editOriginalAgain() { output = nil; feedback = ""; set(.ready) }
-
-    var detailLines: [String] {
-        guard let file = output ?? primary else { return [] }
-        if files.count > 1, output == nil { return ["\(files.count) selected files"] }
-        let details = try? file.resourceValues(forKeys: [.fileSizeKey, .isDirectoryKey])
-        var lines = [details?.isDirectory == true ? "Folder" : (type(file)?.localizedDescription ?? "File")]
-        if let bytes = details?.fileSize, details?.isDirectory != true {
-            lines.append(ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file))
-        }
-        return lines
-    }
-
-    func copyOutput() {
-        guard let output else { return }
-        let board = NSPasteboard.general
-        board.clearContents()
-        feedback = board.writeObjects([output as NSURL]) ? "Copy ready to paste" : "Couldn’t copy file"
-    }
-    @Published private(set) var videoDuration = 0.0
-    @Published private(set) var trimStart = 0.0
-    @Published private(set) var trimEnd = 0.0
-    @Published private(set) var videoFrame: CGImage?
-    @Published private(set) var trimFrames = Array<CGImage?>(repeating: nil, count: 9)
-    @Published private(set) var checkingVideo = false
-    private var trimPreview: Task<Void, Never>?
-    private var filmstripTask: Task<Void, Never>?
-
-    func showTrim() {
-        guard isMovie, let file = primary else { return }
-        trimPreview?.cancel()
-        filmstripTask?.cancel()
-        trimFrames = Array(repeating: nil, count: 9)
-        videoDuration = 0
-        trimStart = 0
-        trimEnd = 0
-        videoFrame = nil
-        feedback = ""
-        checkingVideo = true
-        set(.trim)
-        Task { @MainActor [weak self] in
-            let duration = try? await AVURLAsset(url: file).load(.duration).seconds
-            guard let self, self.phase == .trim, self.primary == file else { return }
-            self.checkingVideo = false
-            guard let duration, duration.isFinite, duration >= 0.04 else {
-                self.feedback = "Can’t read the duration of this video"
-                return
-            }
-            self.videoDuration = duration
-            self.trimEnd = duration
-            self.requestFrame(at: 0)
-            self.loadFilmstrip(for: file, duration: duration)
-        }
-    }
-
-    func updateTrimStart(_ value: Double) {
-        let minimum = min(0.10, videoDuration)
-        trimStart = max(0, min(value, trimEnd - minimum))
-        requestFrame(at: trimStart)
-    }
-
-    func updateTrimEnd(_ value: Double) {
-        let minimum = min(0.10, videoDuration)
-        trimEnd = min(videoDuration, max(value, trimStart + minimum))
-        requestFrame(at: trimEnd)
-    }
-
-    func moveTrimSelection(start: Double, end: Double, delta: Double) {
-        let length = end - start
-        guard videoDuration > 0, length > 0 else { return }
-        trimStart = min(max(0, videoDuration - length), max(0, start + delta))
-        trimEnd = trimStart + length
-        requestFrame(at: trimStart)
-    }
-
-    func scrubTrim(at time: Double) { requestFrame(at: max(0, min(videoDuration, time))) }
-
-    private func loadFilmstrip(for file: URL, duration: Double) {
-        let count = trimFrames.count
-        filmstripTask = Task { @MainActor [weak self] in
-            let generator = AVAssetImageGenerator(asset: AVURLAsset(url: file))
-            generator.appliesPreferredTrackTransform = true
-            generator.maximumSize = CGSize(width: 180, height: 120)
-            let tolerance = CMTime(seconds: min(0.25, duration / 30), preferredTimescale: 600)
-            generator.requestedTimeToleranceBefore = tolerance
-            generator.requestedTimeToleranceAfter = tolerance
-            for i in 0..<count {
-                guard !Task.isCancelled, self?.phase == .trim, self?.primary == file else { return }
-                let step = duration / Double(count)
-                let seconds = (Double(i) + 0.5) * step
-                let result = try? await generator.image(at: CMTime(seconds: seconds, preferredTimescale: 600))
-                guard !Task.isCancelled, let self, self.phase == .trim, self.primary == file else { return }
-                if let result { self.trimFrames[i] = result.image }
-            }
-        }
-    }
-
-    func resetTrim() {
-        trimStart = 0
-        trimEnd = videoDuration
-        requestFrame(at: 0)
-    }
-
-    func saveTrim() {
-        guard videoDuration > 0 else { return }
-        export(.trimMP4, edit: IslandImageEdit(trimStart: trimStart, trimEnd: trimEnd))
-    }
-
-    private func requestFrame(at time: Double) {
-        guard let file = primary else { return }
-        trimPreview?.cancel()
-        let seconds = min(max(0, videoDuration - 0.045), time)
-        trimPreview = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 80_000_000)
-            guard !Task.isCancelled else { return }
-            let generator = AVAssetImageGenerator(asset: AVURLAsset(url: file))
-            generator.appliesPreferredTrackTransform = true
-            generator.maximumSize = CGSize(width: 560, height: 360)
-            let near = CMTime(seconds: 0.10, preferredTimescale: 600)
-            generator.requestedTimeToleranceBefore = near
-            generator.requestedTimeToleranceAfter = near
-            let result = try? await generator.image(at: CMTime(seconds: seconds, preferredTimescale: 600))
-            guard let self, !Task.isCancelled, self.phase == .trim, self.primary == file else { return }
-            if let result { self.videoFrame = result.image }
-        }
-    }
-
-    @Published private(set) var pdfJob = IslandExport.extractPDF
-    @Published private(set) var pdfCount: Int?
-    @Published private(set) var selectedPages: Set<Int> = []
-    @Published var rotateLeft = false
-
-    func showMergeOrder() { guard canCollectPDFs else { return }; feedback = ""; set(.mergeOrder) }
-
-    func showPDFPages(for job: IslandExport) {
-        guard isPDF, let file = primary else { return }
-        pdfJob = job
-        pdfCount = nil
-        selectedPages = []
-        rotateLeft = false
-        feedback = ""
-        set(.pdfPages)
-        Task { @MainActor [weak self] in
-            let count = await Task.detached(priority: .userInitiated) { IslandFileExport.pdfPageCount(file) }.value
-            guard let self, self.phase == .pdfPages, self.primary == file else { return }
-            self.pdfCount = count
-            if count == nil { self.feedback = "Can’t read a locked or invalid PDF" }
-            else if job == .splitPDF { self.selectedPages = Set(1...(count ?? 1)) }
-            else { self.selectedPages = [1] }
-        }
-    }
-
-    func togglePage(_ page: Int) {
-        if !selectedPages.insert(page).inserted { selectedPages.remove(page) }
-    }
-
-    func selectAllPDFPages() {
-        if let pdfCount { selectedPages = Set(1...pdfCount) }
-    }
-
-    func clearPDFPages() { selectedPages = [] }
-
-    func savePDFPages() {
-        guard pdfCount != nil, pdfJob == .splitPDF || !selectedPages.isEmpty else { return }
-        export(pdfJob, edit: IslandImageEdit(pages: selectedPages.sorted(), turnDegrees: rotateLeft ? -90 : 90))
-    }
-
-    func shift(_ index: Int, by delta: Int) {
-        let target = index + delta
-        guard files.indices.contains(index), files.indices.contains(target) else { return }
-        files.swapAt(index, target)
-    }
-
-    func export(_ job: IslandExport, edit: IslandImageEdit = .init()) {
-        guard !isConverting, !files.isEmpty else { return }
-        let inputs = files
-        let returnPage: Phase = phase
-        output = nil
-        feedback = ""
-        set(.exporting)
-        Task { @MainActor [weak self] in
-            let result = await Task.detached(priority: .userInitiated) { Result { try IslandFileExport.run(job, inputs, edit: edit) } }.value
-            guard let self, self.phase == .exporting else { return }
-            switch result {
-            case .success(let output):
-                self.output = output
-                self.feedback = "Saved beside the original"
-                self.set(.ready)
-            case .failure(let error):
-                self.feedback = error.localizedDescription
-                self.set(returnPage)
-            }
-        }
-    }
-
-    var updateLayout: ((Phase) -> Void)?
-    private var work: Task<Void, Never>?
-
-    var primary: URL? { files.first }
-    var canPreview: Bool {
-        guard files.count == 1, let file = primary, let type = UTType(filenameExtension: file.pathExtension) else {
-            return false
-        }
-        return type.conforms(to: .image) || type.conforms(to: .pdf)
-    }
-
-    func reset() {
-        work?.cancel()
-        work = nil
-        trimPreview?.cancel()
-        trimPreview = nil
-        filmstripTask?.cancel()
-        filmstripTask = nil
-        videoFrame = nil
-        files = []
-        thumbnail = nil
-        cropImage = nil
-        imageSize = nil
-        feedback = ""
-        output = nil
-        compact = false
-        set(.target)
-    }
-
-    func selectFromStudio(_ urls: [URL]) {
-        guard phase != .preparing, !isConverting, !urls.isEmpty else { return }
-        reset()
-        files = urls
-        set(.ready)
-    }
-
-    func accept(_ providers: [NSItemProvider]) -> Bool {
-        guard phase != .preparing, !isConverting else { return false }
-        let providers = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }
-        guard !providers.isEmpty else { return false }
-        work?.cancel()
-        let appendingPDFs = phase == .mergeOrder
-        let existing = appendingPDFs ? files : []
-        feedback = ""
-        thumbnail = nil
-        output = nil
-        set(.preparing)
-        work = Task { @MainActor [weak self] in
-            async let settle: Void = Self.briefTransition()
-            var urls: [URL] = []
-            for provider in providers {
-                guard !Task.isCancelled else { return }
-                if let file = await Self.readURL(provider), !urls.contains(file) { urls.append(file) }
-            }
-            _ = await settle
-            guard let self, !Task.isCancelled else { return }
-            if appendingPDFs {
-                let pdfs = urls.filter { self.type($0)?.conforms(to: .pdf) == true && !existing.contains($0) }
-                self.files = existing + pdfs
-                if pdfs.isEmpty { self.feedback = "Drop another PDF to add it" }
-                self.set(.mergeOrder)
-            } else {
-                self.files = urls
-                self.set(urls.isEmpty ? .failed : .ready)
-            }
-        }
-        return true
-    }
-
-    func copyFiles() {
-        guard !files.isEmpty else { return }
-        let board = NSPasteboard.general
-        board.clearContents()
-        let written = board.writeObjects(files.map { $0 as NSURL })
-        feedback = written ? "Copied" : "Couldn’t copy"
-    }
-
-    func copyPaths() {
-        guard !files.isEmpty else { return }
-        let board = NSPasteboard.general
-        board.clearContents()
-        let written = board.setString(files.map(\.path).joined(separator: "\n"), forType: .string)
-        feedback = written ? "Path copied" : "Couldn’t copy"
-    }
-
-    func showPreview() {
-        guard canPreview, let file = primary else { return }
-        thumbnail = nil
-        feedback = ""
-        set(.preview)
-        let request = QLThumbnailGenerator.Request(fileAt: file, size: CGSize(width: 356, height: 180),
-                                                  scale: NSScreen.main?.backingScaleFactor ?? 2, representationTypes: .thumbnail)
-        QLThumbnailGenerator.shared.generateBestRepresentation(for: request) { [weak self] result, _ in
-            Task { @MainActor in
-                guard let self, self.phase == .preview, self.primary == file else { return }
-                self.thumbnail = result?.nsImage
-                if result == nil { self.feedback = "Preview unavailable" }
-            }
-        }
-    }
-
-    func finishPreview() {
-        thumbnail = nil
-        feedback = ""
-        set(.ready)
-    }
-
-    private func set(_ next: Phase) {
-        phase = next
-        updateLayout?(next)
-    }
-
-    private static func briefTransition() async {
-        try? await Task.sleep(nanoseconds: 320_000_000)
-    }
-
-    private static func readURL(_ provider: NSItemProvider) async -> URL? {
-        await withCheckedContinuation { continuation in
-            provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier) { value, _ in
-                let url: URL?
-                if let direct = value as? URL { url = direct }
-                else if let data = value as? Data { url = URL(dataRepresentation: data, relativeTo: nil) }
-                else { url = nil }
-                continuation.resume(returning: url.flatMap { $0.isFileURL ? $0.standardizedFileURL : nil })
-            }
-        }
-    }
-}
 
 @MainActor
 final class DropShelf {
@@ -447,10 +17,11 @@ final class DropShelf {
         files.updateLayout = { [weak self] phase in
             guard let self else { return }
             self.insideSince = Date()
-            if phase == .ready || phase == .preview || phase == .resize || phase == .crop || phase == .pdfPages || phase == .trim || phase == .info || phase == .mergeOrder || phase == .exporting {
+            if phase == .ready || phase == .preview || phase == .resize || phase == .crop || phase == .pdfPages || phase == .trim || phase == .info || phase == .mergeOrder || phase == .fileList || phase == .fitUpload || phase == .exporting {
                 self.sticky = true
             }
             self.applySize()
+            if phase == .fitUpload { self.notch.focusFileShelf() }
         }
         files.resizing = { [weak self] in self?.applySize() }
     }
@@ -506,7 +77,11 @@ final class DropShelf {
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(pointer) }),
               abs(pointer.x - screen.frame.midX) < 142,
               screen.frame.maxY - pointer.y <= 69 else { return }
-        if notch.shelfFrame != nil, files.phase != .target { return }
+        if notch.shelfFrame != nil, files.phase != .target {
+            files.setCompact(false)
+            insideSince = Date()
+            return
+        }
         if notch.shelfFrame?.contains(pointer) == true { insideSince = Date() }
         else { show(on: screen, sticky: false) }
     }
@@ -535,11 +110,12 @@ final class DropShelf {
                     self.insideSince = Date()
                     self.files.setCompact(false)
                 } else if Date().timeIntervalSince(self.insideSince) > 0.19 {
+                    if self.files.phase == .fitUpload && self.notch.fileShelfIsKey { return }
                     switch self.files.phase {
                     case .target, .failed:
                         if !self.sticky || Date().timeIntervalSince(self.insideSince) > 1.5 { self.hide() }
                         else { self.files.setCompact(true) }
-                    case .preparing, .ready, .preview, .resize, .crop, .pdfPages, .trim, .info, .mergeOrder, .exporting:
+                    case .preparing, .ready, .preview, .resize, .crop, .pdfPages, .trim, .info, .mergeOrder, .fileList, .fitUpload, .exporting:
                         self.files.setCompact(true)
                     }
                 }
@@ -652,6 +228,10 @@ private struct IslandFileView: View {
                 cropPanel
             case .mergeOrder:
                 mergeOrder
+            case .fileList:
+                fileList
+            case .fitUpload:
+                fitUploadPanel
             case .pdfPages:
                 pdfPagePicker
             case .trim:
@@ -659,7 +239,7 @@ private struct IslandFileView: View {
             case .exporting:
                 HStack(spacing: 9) {
                     ProgressView().controlSize(.small).tint(.white).accessibilityHidden(true)
-                    Text("Saving a copy…").font(.system(size: 12, weight: .semibold))
+                    Text(flow.exportProgress.isEmpty ? "Saving a copy…" : flow.exportProgress).font(.system(size: 12, weight: .semibold))
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             case .preview:
                 VStack(spacing: 8) {
@@ -696,6 +276,12 @@ private struct IslandFileView: View {
 
     private var actions: some View {
         VStack(spacing: 8) {
+            if flow.scoped {
+                HStack {
+                    utility("All \(flow.allFiles.count) files", icon: "chevron.left", run: flow.showAllFiles)
+                    Spacer()
+                }
+            }
             HStack(spacing: 7) {
                 if let file = flow.output ?? (flow.files.count == 1 ? flow.primary : nil) {
                     ShelfFileDragRow(file: file).id(file).frame(height: 30)
@@ -706,16 +292,18 @@ private struct IslandFileView: View {
                 Spacer(minLength: 0)
                 closeButton
             }
-            if let result = flow.output {
+            if flow.hasResults && (flow.outputs.count > 1 || !flow.failures.isEmpty) {
+                batchResults
+            } else if let result = flow.output {
                 toolRow {
                     tile("Reveal Copy", detail: "Show in Finder", icon: "folder") {
                         NSWorkspace.shared.activateFileViewerSelecting([result])
                     }
                     tile("Copy Result", detail: "Ready to paste", icon: "document.on.document", run: flow.copyOutput)
                 }
-                if flow.isImage {
-                    utility("Edit Original Again", icon: "arrow.uturn.backward", run: flow.editOriginalAgain)
-                }
+                utility("Back to Actions", icon: "arrow.uturn.backward", run: flow.editOriginalAgain)
+            } else if flow.batch {
+                batchActions
             } else if flow.isMovie {
                 toolRow {
                     tile("Trim Video", detail: "Choose start and end", icon: "scissors", run: flow.showTrim)
@@ -734,11 +322,6 @@ private struct IslandFileView: View {
                     tile("Resize Image", detail: "Choose size", icon: "arrow.down.right.and.arrow.up.left", run: flow.showResize)
                     tile("Crop Image", detail: "Reframe photo", icon: "crop", run: flow.showCrop)
                 }
-            } else if flow.canMerge {
-                toolRow {
-                    tile("Merge PDFs", detail: "Choose page order", icon: "document.on.document", run: flow.showMergeOrder)
-                    tile("Copy Files", detail: "Keep them separate", icon: "clipboard", run: flow.copyFiles)
-                }
             } else if flow.isPDF {
                 toolRow {
                     tile("Preview", detail: "View first page", icon: "eye", run: flow.showPreview)
@@ -753,19 +336,207 @@ private struct IslandFileView: View {
                     tile("Rotate Pages", detail: "Choose direction", icon: "rotate.right") { flow.showPDFPages(for: .rotatePDF) }
                 }
             }
+            if flow.canFitUpload && !flow.hasResults {
+                tile("Fit My Upload", detail: flow.batch ? "Set a size limit for each file" : "Fit a specific upload size limit",
+                     icon: "arrow.down.to.line.compact", run: flow.showFitUpload)
+            }
             HStack(spacing: 13) {
-                utility("Copy File", icon: "document.on.document", run: flow.copyFiles)
+                utility(flow.batch ? "Copy Files" : "Copy File", icon: "document.on.document", run: flow.copyFiles)
                 utility("Copy Path", icon: "link", run: flow.copyPaths)
                 if flow.isImage && flow.output == nil {
-                    utility("Save JPEG", icon: "photo.on.rectangle") { flow.export(.jpeg) }
+                    utility("JPEG", icon: "photo.on.rectangle") { flow.export(.jpeg) }
+                    utility("PDF", icon: "doc.richtext") { flow.export(.imagesPDF) }
                 }
                 if flow.isPDF && flow.output == nil { utility("Split PDF", icon: "square.split.2x1") { flow.showPDFPages(for: .splitPDF) } }
                 if flow.isMovie && flow.output == nil { utility("720p", icon: "arrow.down.right.and.arrow.up.left") { flow.export(.smallMP4) } }
                 utility("Info", icon: "info.circle", run: flow.showInfo)
                 Spacer(minLength: 0)
             }.padding(.horizontal, 5)
-            if !flow.feedback.isEmpty { hint("") }
+            if !flow.feedback.isEmpty && flow.failures.isEmpty { hint("") }
         }.padding(.horizontal, 14).padding(.top, 5)
+    }
+
+    private var batchActions: some View {
+        VStack(spacing: 7) {
+            if flow.groups.count > 1 {
+                ScrollView {
+                    VStack(spacing: 5) {
+                        ForEach(flow.groups) { kind in
+                            tile(kind.rawValue, detail: "\(flow.count(kind)) selected · Choose actions", icon: kind.icon) {
+                                flow.selectGroup(kind)
+                            }
+                        }
+                    }
+                }.frame(maxHeight: flow.scoped ? 128 : 150)
+            } else if flow.allImages {
+                toolRow {
+                    tile("Images to PDF", detail: "One ordered document", icon: "doc.richtext", run: flow.showMergeOrder)
+                    tile("Save PNGs", detail: "Separate copies", icon: "photo") { flow.export(.png) }
+                }
+                toolRow {
+                    tile("Save JPEGs", detail: "Separate copies", icon: "photo.on.rectangle") { flow.export(.jpeg) }
+                    tile("Resize All", detail: "Scale each image", icon: "arrow.down.right.and.arrow.up.left", run: flow.showResize)
+                }
+            } else if flow.canCollectPDFs {
+                toolRow {
+                    tile("Merge PDFs", detail: "Choose page order", icon: "document.on.document", run: flow.showMergeOrder)
+                    tile("Split PDFs", detail: "Each into its own folder", icon: "square.split.2x1") { flow.export(.splitPDF) }
+                }
+                toolRow {
+                    tile("PDFs to PNG", detail: "All pages", icon: "photo") { flow.export(.pagesPNG) }
+                    tile("PDFs to JPEG", detail: "All pages", icon: "photo.on.rectangle") { flow.export(.pagesJPEG) }
+                }
+            } else if flow.allMovies {
+                toolRow {
+                    tile("Extract MP3s", detail: "Separate audio copies", icon: "waveform") { flow.export(.mp3) }
+                    tile("Export MP4s", detail: "H.264 copies", icon: "film") { flow.export(.h264) }
+                }
+                toolRow {
+                    tile("Export HEVC", detail: "H.265 copies", icon: "film.stack") { flow.export(.hevc) }
+                    tile("Export 720p", detail: "Smaller videos", icon: "arrow.down.right.and.arrow.up.left") { flow.export(.smallMP4) }
+                }
+            }
+            action("View selected files", icon: "list.bullet", run: flow.showFileList)
+            Text("Drop more files or open one to edit individually")
+                .font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var batchResults: some View {
+        VStack(spacing: 6) {
+            Text(flow.feedback).font(.system(size: 11, weight: .semibold))
+            ScrollView {
+                VStack(alignment: .leading, spacing: 5) {
+                    ForEach(flow.outputs, id: \.self) { file in
+                        HStack {
+                            ShelfFileDragRow(file: file).id(file).frame(height: 26)
+                            if let bytes = flow.fittedSizes[file] {
+                                VStack(alignment: .trailing, spacing: 1) {
+                                    Text("\(bytes.formatted()) B").font(.system(size: 10, weight: .medium))
+                                        .monospacedDigit().foregroundStyle(.green)
+                                    if flow.rasterizedUploads.contains(file) {
+                                        Text("Image-only PDF").font(.system(size: 9)).foregroundStyle(.secondary)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    ForEach(Array(flow.failures.enumerated()), id: \.offset) { _, failure in
+                        Label(failure, systemImage: "exclamationmark.circle")
+                            .font(.system(size: 10)).foregroundStyle(.orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            if !flow.outputs.isEmpty {
+                toolRow {
+                    tile("Reveal Copies", detail: "Show in Finder", icon: "folder") {
+                        NSWorkspace.shared.activateFileViewerSelecting(flow.outputs)
+                    }
+                    tile("Copy Results", detail: "Ready to paste", icon: "document.on.document", run: flow.copyOutput)
+                }
+            }
+            utility("Back to Actions", icon: "arrow.uturn.backward", run: flow.editOriginalAgain)
+        }
+    }
+
+    private var fitUploadPanel: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            bar("Fit My Upload")
+            Text(flow.uploadInputSummary).font(.system(size: 11)).foregroundStyle(.secondary)
+            HStack(spacing: 10) {
+                Text("Maximum size").font(.system(size: 12, weight: .medium))
+                Spacer()
+                TextField("500", text: $flow.uploadLimit)
+                    .textFieldStyle(.roundedBorder).frame(width: 76)
+                    .multilineTextAlignment(.trailing)
+                    .accessibilityLabel("Maximum file size")
+                Picker("Size unit", selection: $flow.uploadUnit) {
+                    ForEach(IslandFileActions.UploadUnit.allCases) { unit in
+                        Text(unit.rawValue).tag(unit)
+                    }
+                }.pickerStyle(.segmented).labelsHidden().frame(width: 100)
+            }
+            HStack(spacing: 6) {
+                action("50 KB", icon: "arrow.down") { flow.chooseUploadLimit("50", unit: .kb) }
+                action("100 KB", icon: "arrow.down") { flow.chooseUploadLimit("100", unit: .kb) }
+                action("500 KB", icon: "arrow.down") { flow.chooseUploadLimit("500", unit: .kb) }
+                action("1 MB", icon: "arrow.down") { flow.chooseUploadLimit("1", unit: .mb) }
+            }
+            if flow.allImages {
+                HStack {
+                    Text("Output format").font(.system(size: 12, weight: .medium))
+                    Spacer()
+                    Picker("Output format", selection: $flow.uploadFormat) {
+                        ForEach(IslandUploadSpec.Format.allCases) { format in Text(format.rawValue).tag(format) }
+                    }.pickerStyle(.segmented).labelsHidden().frame(width: 142)
+                }
+                Toggle("Exact pixel dimensions", isOn: $flow.uploadExactPixels).toggleStyle(.switch)
+                    .font(.system(size: 11, weight: .medium))
+                if flow.uploadExactPixels {
+                    HStack(spacing: 8) {
+                        TextField("Width", text: $flow.uploadWidth)
+                            .textFieldStyle(.roundedBorder).accessibilityLabel("Pixel width")
+                        Text("×").foregroundStyle(.secondary)
+                        TextField("Height", text: $flow.uploadHeight)
+                            .textFieldStyle(.roundedBorder).accessibilityLabel("Pixel height")
+                        Text("px").font(.system(size: 11)).foregroundStyle(.secondary)
+                    }
+                    Picker("Framing", selection: $flow.uploadFraming) {
+                        ForEach(IslandUploadSpec.Framing.allCases) { framing in Text(framing.rawValue).tag(framing) }
+                    }.pickerStyle(.segmented).labelsHidden()
+                    Text(flow.uploadFraming == .crop ? "Center crop to fill the requested dimensions." :
+                         "Fit the whole image with padding; no stretching.")
+                        .font(.system(size: 10)).foregroundStyle(.secondary)
+                }
+            } else {
+                Toggle("Allow image-only PDF if needed", isOn: $flow.uploadAllowRasterPDF)
+                    .toggleStyle(.switch).font(.system(size: 11, weight: .medium))
+                Text("PULSE first tries to keep text and links. Image-only copies lose searchable text and links. Protected PDFs and forms/annotations aren’t recompressed.")
+                    .font(.system(size: 10)).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if !flow.feedback.isEmpty {
+                Text(flow.feedback).font(.system(size: 10)).foregroundStyle(.orange)
+                    .lineLimit(3).fixedSize(horizontal: false, vertical: true)
+            } else if let spec = flow.uploadSpec {
+                Label("Verified limit: \(spec.maximumBytes.formatted()) bytes", systemImage: "checkmark.shield")
+                    .font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary)
+            } else {
+                Text("Enter a valid limit and pixel dimensions (if enabled).")
+                    .font(.system(size: 10)).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+            action(flow.batch ? "Fit \(flow.files.count) Copies" : "Fit & Save Copy", icon: "checkmark", run: flow.saveFitUpload)
+                .disabled(flow.uploadSpec == nil)
+        }.padding(.horizontal, 15).padding(.vertical, 8)
+    }
+
+    private var fileList: some View {
+        VStack(spacing: 7) {
+            bar("Selected files")
+            ScrollView {
+                VStack(spacing: 5) {
+                    ForEach(flow.files, id: \.self) { file in
+                        HStack(spacing: 8) {
+                            Button { flow.selectFile(file) } label: {
+                                HStack {
+                                    Image(systemName: IslandFileActions.Kind.of(file).icon)
+                                    Text(file.lastPathComponent).lineLimit(1).truncationMode(.middle)
+                                    Spacer()
+                                    Image(systemName: "chevron.right")
+                                }.contentShape(Rectangle())
+                            }.buttonStyle(.plain)
+                            Button { flow.removeFile(file) } label: { Image(systemName: "xmark.circle") }
+                                .buttonStyle(.plain).foregroundStyle(.secondary)
+                                .accessibilityLabel("Remove " + file.lastPathComponent)
+                        }.font(.system(size: 11)).padding(6)
+                    }
+                }
+            }
+            hint("Choose a file for crop, trim or page-specific edits")
+        }.padding(.horizontal, 14).padding(.vertical, 8)
     }
 
     private func toolRow<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
@@ -798,10 +569,10 @@ private struct IslandFileView: View {
 
     private var resizePanel: some View {
         VStack(spacing: 8) {
-            bar("Resize Image")
-            if let output = flow.resizedSize {
+            bar(flow.batch ? "Resize \(flow.files.count) images" : "Resize Image")
+            if flow.batch || flow.resizedSize != nil {
                 HStack {
-                    Text("\(Int(output.width)) × \(Int(output.height)) px")
+                    Text(flow.batch ? "Scale every image" : flow.resizedSize.map { "\(Int($0.width)) × \(Int($0.height)) px" } ?? "")
                         .font(.system(size: 13, weight: .semibold)).monospacedDigit()
                     Spacer()
                     Text("\(Int(flow.resizePercent.rounded()))%").font(.system(size: 12)).monospacedDigit()
@@ -810,11 +581,17 @@ private struct IslandFileView: View {
                     .frame(height: 22)
                 HStack(spacing: 8) {
                     action("50%", icon: "percent") { flow.resizePercent = 50 }
-                    action("800 px", icon: "arrow.down.left") { flow.chooseLongEdge(800) }
-                    action("1600 px", icon: "arrow.down.left") { flow.chooseLongEdge(1600) }
-                    action("2400 px", icon: "arrow.down.left") { flow.chooseLongEdge(2400) }
+                    if flow.batch {
+                        action("25%", icon: "percent") { flow.resizePercent = 25 }
+                        action("75%", icon: "percent") { flow.resizePercent = 75 }
+                        action("100%", icon: "percent") { flow.resizePercent = 100 }
+                    } else {
+                        action("800 px", icon: "arrow.down.left") { flow.chooseLongEdge(800) }
+                        action("1600 px", icon: "arrow.down.left") { flow.chooseLongEdge(1600) }
+                        action("2400 px", icon: "arrow.down.left") { flow.chooseLongEdge(2400) }
+                    }
                 }
-                action("Save JPEG Copy", icon: "checkmark", run: flow.saveResize)
+                action(flow.batch ? "Save JPEG Copies" : "Save JPEG Copy", icon: "checkmark", run: flow.saveResize)
                 if !flow.feedback.isEmpty { hint("") }
             } else {
                 hint("Image dimensions unavailable")
@@ -960,7 +737,7 @@ private struct IslandFileView: View {
 
     private var mergeOrder: some View {
         VStack(spacing: 7) {
-            bar("Merge order")
+            bar(flow.orderImages ? "Image page order" : "Merge order")
             ScrollView {
                 VStack(spacing: 4) {
                     ForEach(flow.files.indices, id: \.self) { index in
@@ -969,16 +746,19 @@ private struct IslandFileView: View {
                             Text(flow.files[index].lastPathComponent).lineLimit(1).truncationMode(.middle)
                             Spacer(minLength: 0)
                             Button { flow.shift(index, by: -1) } label: { Image(systemName: "chevron.up") }
-                                .buttonStyle(.plain).disabled(index == 0).accessibilityLabel("Move PDF up")
+                                .buttonStyle(.plain).disabled(index == 0).accessibilityLabel("Move file up")
                             Button { flow.shift(index, by: 1) } label: { Image(systemName: "chevron.down") }
-                                .buttonStyle(.plain).disabled(index == flow.files.count - 1).accessibilityLabel("Move PDF down")
+                                .buttonStyle(.plain).disabled(index == flow.files.count - 1).accessibilityLabel("Move file down")
                         }
                         .font(.system(size: 11)).padding(5)
                     }
                 }
             }
-            action("Save Merged PDF", icon: "square.on.square") { flow.export(.pdf) }.disabled(!flow.canMerge)
-            hint(flow.canMerge ? "Saves near the first PDF" : "Drop more PDFs onto this Island")
+            action(flow.orderImages ? "Create PDF" : "Save Merged PDF", icon: "square.on.square") {
+                flow.export(flow.orderImages ? .imagesPDF : .pdf)
+            }.disabled(!flow.orderImages && !flow.canMerge)
+            hint(flow.orderImages ? "One image per page · saves near first image" :
+                 flow.canMerge ? "Saves near the first PDF" : "Drop more PDFs onto this Island")
         }.padding(.horizontal, 14).padding(.vertical, 6)
     }
 

@@ -28,11 +28,15 @@ Hover to expand the Island. Swipe left or right with two fingers to move between
 
 ### File Actions
 
+Drop multiple files at once, or choose them in Studio. Mixed selections are grouped into Images, PDFs, and Videos; switch groups without losing the other files. Open an individual file for crop, trim, or page-specific edits.
+
 | Drop a… | Actions |
 | --- | --- |
-| **Image** | Preview, convert between PNG and JPEG, resize by percentage with a live dimensions preview, or crop with freeform handles and aspect-ratio presets. |
-| **PDF** | Merge PDFs in your chosen order; extract, split, or rotate selected pages; or export pages as PNG or JPEG. |
-| **Video** | Trim with a thumbnail filmstrip and draggable handles, extract MP3 audio, or export MP4 using H.264 or HEVC, with a 720p option. |
+| **Image** | Preview, batch convert to PNG or JPEG, resize by percentage, combine ordered images into one PDF, or crop individual images with freeform handles and aspect-ratio presets. |
+| **PDF** | Merge PDFs in your chosen order, batch split or export all pages as PNG or JPEG, or extract and rotate selected pages from individual PDFs. |
+| **Video** | Trim individual videos with a thumbnail filmstrip and draggable handles, batch extract MP3 audio, or batch export MP4 using H.264 or HEVC, with a 720p option. |
+
+**Fit My Upload:** Set an exact maximum in KB or MB for images or PDFs (including batches). Choose JPEG or PNG, and optionally exact pixel dimensions with center crop or padding. Every saved copy is checked against the byte limit; if it cannot fit, PULSE explains why. PDFs try text-preserving compression first, with optional image-only fallback. Original files remain intact.
 
 Exports run on your Mac, leave the originals untouched, and create new files. Video and audio exports need FFmpeg (`brew install ffmpeg` if you use Homebrew).
 
